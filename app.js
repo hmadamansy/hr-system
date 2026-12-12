@@ -553,29 +553,661 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const PERIOD_FILTERS = [["active", "سارية اليوم"], ["soon", "تنتهي خلال 60 يومًا"], ["ended", "منتهية"], ["noend", "بدون تاريخ نهاية"], ["", "الكل"]];
   const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  async function pageRole(key, params) {
-    const cfg = ROLE_SCREENS[key];
-    if (!has(key)) { location.hash = "#/home"; return; }
-    document.title = cfg.title + " — نظام عمليات الموارد البشرية";
-    const f0 = params.has("f") ? params.get("f") : (cfg.period ? "active" : ""), q0 = params.get("q") || "", pg = Math.max(0, +params.get("p") || 0), PER = 50;
-    const filters = cfg.period ? PERIOD_FILTERS : (cfg.filters || [["", "الكل"]]);
-    const main = shell("#/" + key, `
-      <div class="card"><div class="emp-head"><h2>${cfg.title}</h2><button class="btn gold no-print" id="addBtn">+ تسجيل ${cfg.single}</button></div>
-        ${cfg.note ? `<p class="hint">${cfg.note}</p>` : ""}
-        <div id="formBox"></div>
-        <form id="rf" class="filters" style="grid-template-columns:2fr 1.2fr auto">
-          <label>بحث باسم الموظف أو رقمه القومي<input id="rq" value="${esc(q0)}"></label>
-          <label>عرض<select id="rfil">${filters.map(([v, l]) => `<option value="${v}" ${v === f0 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-          <button class="btn">عرض</button></form>
-        <div id="rlist"><div class="empty">جاري التحميل…</div></div></div>`);
-    $("#rf").addEventListener("submit", (e) => {
-      e.preventDefault(); const u = new URLSearchParams(); u.set("f", $("#rfil").value); if ($("#rq").value.trim()) u.set("q", $("#rq").value.trim());
-      location.hash = `#/${key}?` + u;
-    });
-    $("#addBtn").addEventListener("click", () => openForm(key, null, () => route()));
+  // ================================================================ أدوات مشتركة للتقارير والمستندات
+  const BL = "……";
+  const EMPCOLS = "id,full_name,national_id,work_entity,service_status,gender,birth_date,appointment_date,qualification,qualification_year,job_title,job_level,job_type_group,job_group,cadre,insurance_no,employment_status,grade_date";
+  async function fetchAll(table, select, build) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      let q = sb.from(table).select(select);
+      if (build) q = build(q);
+      const { data, error } = await q.order("id").range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) break;
+    }
+    return out;
+  }
+  const D = (s) => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null; };
+  const iso = (d) => d ? d.toISOString().slice(0, 10) : "";
+  const addY = (d, n) => { if (!d) return null; const x = new Date(d); x.setUTCFullYear(x.getUTCFullYear() + n); if (x.getUTCDate() !== d.getUTCDate()) x.setUTCDate(0); return x; };
+  const addD = (d, n) => { if (!d) return null; const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; };
+  const dm = (s) => { const d = typeof s === "string" ? D(s) : s; return d ? `${d.getUTCDate()}/${d.getUTCMonth() + 1}/${d.getUTCFullYear()}` : ""; };
+  const daysTo = (s) => { const d = D(s); return d ? Math.round((d - D(today())) / 864e5) : null; };
+  const yearsPhrase = (n) => ({ 1: "عام", 2: "عامين" })[n] || `${n} أعوام`;
+  function durPhrase(s, e, text) {
+    if (text) return text;
+    const a = D(s), b = D(e); if (!a || !b) return BL;
+    const days = (b - a) / 864e5 + 1, n = Math.round(days / 365.25);
+    if (n >= 1 && Math.abs(days - n * 365.25) < 25) return yearsPhrase(n);
+    const m = Math.max(1, Math.round(days / 30.44));
+    return m === 1 ? "شهر" : m === 2 ? "شهرين" : m <= 10 ? `${m} أشهر` : `${m} شهرًا`;
+  }
+  const ORD = ["", "الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر"];
+  const CL = ["أولاً", "ثانياً", "ثالثاً", "رابعاً", "خامساً", "سادساً", "سابعاً", "ثامناً"];
 
+  // ---------- الترويسة والتوقيعات (تتعدل من تبويب المذكرات والقرارات وتتحفظ على الجهاز)
+  const HEAD_DEF = {
+    leaves: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية / {الكادر}\nقسم الاجازات الخاصة والإعارات",
+    secondments: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية / {الكادر}\nقسم الندب والإعارات",
+    penalties: "الإدارة العامة لعمليات الموارد البشرية\nقسم الجزاءات",
+    promotions: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية\nقسم الترقيات",
+    terminations: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية\nقسم إنهاء الخدمة",
+  };
+  const SIGN_DEF = {
+    memo: "المدير العام|محمد منسى\nرئيس الإدارة المركزية|أ. عبد الله الرصاص",
+    secretary: "لواء / محمد عبد الحفيظ أبو شقة|أمين جامعة العاصمة",
+    president: "أ.د / ……|رئيس جامعة العاصمة",
+    report: "المدير العام|محمد منسى",
+  };
+  const getSet = (k, def) => { try { return localStorage.getItem("hr_set_" + k) || def; } catch (e) { return def; } };
+  const putSet = (k, v) => { try { localStorage.setItem("hr_set_" + k, v); } catch (e) { /* */ } };
+  const headOf = (key, cadre) => getSet("head_" + key, HEAD_DEF[key]).replace("{الكادر}", cadre || "كادر عام");
+  const signOf = (k) => getSet("sign_" + k, SIGN_DEF[k]);
+  const authKey = (a) => /رئيس الجامعة/.test(a || "") ? "president" : "secretary";
+  const LOGO = () => new URL("logo.png", location.href).href;
+  const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+
+  // ---------- صفحات المستند
+  function letterhead(key, cadre) {
+    return `<table class="lh"><tr><td style="width:30mm"><img src="${LOGO()}" style="height:24mm"></td>
+      <td class="hd">${headOf(key, cadre).split("\n").map(esc).join("<br>")}</td>
+      <td style="text-align:left;vertical-align:top;font-size:11pt">التاريخ: ${dm(today())}</td></tr></table><hr>`;
+  }
+  function signs(txt) {
+    const rows = txt.split("\n").filter(Boolean).map((l) => l.split("|"));
+    return `<table class="sg"><tr>${rows.map(([t, n]) => `<td>${esc(t || "")}<br><br>${esc(n || "")}</td>`).join("")}</tr></table>`;
+  }
+  function memoPage({ key, cadre, to, title, rows, pre, after, findings, closing }) {
+    const toTxt = to === "president" ? "على السيد الأستاذ الدكتور / رئيس الجامعة" : "على السيد اللواء / أمين جامعة العاصمة";
+    return `<div class="pg">${letterhead(key, cadre)}<p class="t">مذكرة للعرض<br>${toTxt}</p><p class="c"><b>بشأن: ${esc(title)}</b></p>
+      ${pre ? `<p class="j">${md(pre)}</p>` : ""}
+      ${rows && rows.length ? `<table class="d">${rows.map((r) => `<tr>${r.length === 2 ? `<td class="l">${esc(r[0])}</td><td colspan="3">${md(r[1] || BL)}</td>`
+        : `<td class="l">${esc(r[0])}</td><td>${md(r[1] || BL)}</td><td class="l">${esc(r[2])}</td><td>${md(r[3] || BL)}</td>`}</tr>`).join("")}</table>` : ""}
+      ${(after || "").split("\n").filter(Boolean).map((l) => `<p class="j">${md(l)}</p>`).join("")}
+      ${findings && findings.length ? `<p><b><u>وبالبحث تبين الآتي:-</u></b></p>${findings.map((l) => `<p class="j">${md(l).replace(/\n/g, "<br>")}</p>`).join("")}` : ""}
+      ${(closing || "").split("\n").filter(Boolean).map((l) => `<p class="j">${md(l)}</p>`).join("")}
+      ${signs(signOf("memo"))}</div>`;
+  }
+  function decisionPage({ authority, pre, view, items, annex }) {
+    const k = authKey(authority);
+    const who = k === "president" ? "رئيس الجامعة" : "أمين الجامعة";
+    return `<div class="pg"><table class="lh"><tr><td style="width:30mm"><img src="${LOGO()}" style="height:24mm"></td><td class="hd">جامعة العاصمة<br>${who}</td><td></td></tr></table><hr>
+      <p class="t">قرار ${who}<br>رقم (&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;) بتاريخ &nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/ ${new Date().getFullYear()}</p>
+      <p><b>${k === "president" ? "رئيس الجامعة" : "أمين الجامعة"}</b></p><p><b>بعد الاطلاع على:-</b></p>
+      <ul class="b">${pre.filter(Boolean).map((l) => `<li>- ${md(l)}</li>`).join("")}</ul>
+      ${(view || "").split("\n").filter(Boolean).map((l, i) => `<p class="j">${i ? "" : "وعلى "}${md(l)}</p>`).join("")}
+      <p class="t" style="font-size:16pt">قـــرر</p>
+      ${items.map((l, i) => `<p class="j"><b><u>مادة ${["أولى", "ثانية", "ثالثة", "رابعة", "خامسة", "سادسة"][i] || i + 1}:</u></b> ${md(l)}</p>`).join("")}
+      ${signs(signOf(k))}</div>${annex || ""}`;
+  }
+  function annexTable(title, cols, rows) {
+    return `<div class="pg"><p class="t" style="font-size:14pt">${esc(title)}</p><table class="d r"><tr><th>م</th>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+      ${rows.map((r, i) => `<tr><td>${i + 1}</td>${r.map((v) => `<td>${esc(v ?? "")}</td>`).join("")}</tr>`).join("")}</table></div>`;
+  }
+  function reportPage({ key, title, sub, cols, rows, summary }) {
+    return `<div class="pg">${letterhead(key)}<p class="t">${esc(title)}</p>${sub ? `<p class="c">${esc(sub)}</p>` : ""}
+      ${summary || ""}
+      ${cols ? `<table class="d r"><tr><th>م</th>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+      ${rows.map((r, i) => `<tr><td>${i + 1}</td>${r.map((v) => `<td>${esc(v ?? "")}</td>`).join("")}</tr>`).join("")}</table>
+      <p>الإجمالي: ${rows.length.toLocaleString("ar-EG")}</p>` : ""}${signs(signOf("report"))}</div>`;
+  }
+  const DOC_CSS = `body{font-family:"Traditional Arabic","Simplified Arabic",Tahoma,Arial;direction:rtl;font-size:15pt;line-height:1.8;color:#000;margin:0;background:#e9edf2}
+    .pg{background:#fff;max-width:190mm;margin:10px auto;padding:12mm 14mm;box-shadow:0 1px 6px #0002;page-break-after:always}
+    .land .pg{max-width:277mm}.lh{width:100%;border-collapse:collapse}.lh td{vertical-align:middle;border:0}.hd{font-weight:bold;font-size:13pt;line-height:1.6;padding-right:8px}
+    .t{font-weight:bold;font-size:17pt;text-align:center;margin:8px 0}.c{text-align:center}.j{text-align:justify;margin:5px 0}
+    table.d{width:100%;border-collapse:collapse;font-size:13pt;margin:6px 0}table.d td,table.d th{border:1px solid #000;padding:3px 6px;vertical-align:top}
+    table.r{font-size:11.5pt}table.r th{background:#dfe6ee}td.l{font-weight:bold;white-space:nowrap;background:#f3f5f8}
+    ul.b{list-style:none;padding:0;margin:4px 0}ul.b li{margin:3px 0;text-align:justify}
+    .sg{width:100%;margin-top:26px;text-align:center;font-weight:bold}.sg td{border:0;vertical-align:top}
+    .bar{position:sticky;top:0;background:#12365a;color:#fff;padding:8px 12px;font-family:Tahoma,Arial;font-size:13px;z-index:9}
+    .bar button{font:inherit;margin-left:6px;padding:6px 14px;border:0;border-radius:6px;cursor:pointer;background:#d4b56a;color:#12365a;font-weight:bold}
+    [contenteditable]:focus{outline:2px dashed #d4b56a}
+    @page{size:A4;margin:12mm}.land{}@media print{body{background:#fff}.bar{display:none}.pg{box-shadow:none;margin:0;max-width:none;padding:0}}`;
+  function openDoc(title, w) {
+    w = w || window.open("", "_blank");
+    if (!w) { alertBox("المتصفح منع فتح نافذة جديدة. اسمح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع وجرب تاني."); return null; }
+    w.document.open(); w.document.write(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>${esc(title)}</title><style>${DOC_CSS}</style><body><div class="bar">جاري تجهيز المستند…</div></body></html>`); w.document.close();
+    return w;
+  }
+  function fillDoc(w, title, pages, opt = {}) {
+    if (!w) return;
+    const d = w.document;
+    d.body.className = opt.landscape ? "land" : "";
+    if (opt.landscape) d.head.insertAdjacentHTML("beforeend", "<style>@page{size:A4 landscape}</style>");
+    d.body.innerHTML = `<div class="bar"><button id="pp">طباعة / حفظ PDF</button><button id="ww">تنزيل Word</button>
+      اضغط على أي كلمة في المستند وعدّلها قبل الطباعة. للـPDF: اختار «Save as PDF» من نافذة الطباعة.</div>
+      <div id="doc" contenteditable="true">${pages.join("")}</div>`;
+    d.getElementById("pp").onclick = () => w.print();
+    d.getElementById("ww").onclick = () => {
+      const body = d.getElementById("doc").innerHTML.replace(/<div class="pg">/g, '<div class="pg" style="page-break-after:always">');
+      const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">
+        <style>${DOC_CSS.replace(/\.bar[^}]*}/g, "")} body{background:#fff}.pg{box-shadow:none;margin:0;max-width:none;padding:0}
+        @page WordSection1{size:${opt.landscape ? "29.7cm 21cm;mso-page-orientation:landscape" : "21cm 29.7cm"};margin:1.5cm}div.WordSection1{page:WordSection1}</style></head>
+        <body dir="rtl"><div class="WordSection1">${body}</div></body></html>`;
+      const a = d.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["﻿" + html], { type: "application/msword" }));
+      a.download = title.replace(/[\\/:*?"<>|]/g, " ").slice(0, 80) + ".doc"; d.body.appendChild(a); a.click(); a.remove();
+    };
+  }
+  function downloadCsv(name, cols, rows) {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = "﻿" + [cols, ...rows].map((r) => r.map(q).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = name + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- بيانات الموظف للصياغة (تذكير وتأنيث ولقب)
+  const NUMS = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"];
+  const NUMS_D = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"];
+  const NUM_FEM = ["الأولى", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة"];
+  const NUM_RANK = ["أول", "ثان", "ثالث", "رابع", "خامس", "سادس"];
+  function parseLevel(level) {
+    const n = norm(level || "");
+    const i = NUMS.findIndex((k) => n.startsWith(k) || n.startsWith(k.replace("ال", "")));
+    const m = n.match(/\(\s*([اأبج])\s*\)/);
+    return { i, letter: m ? (m[1] === "أ" ? "ا" : m[1]) : "" };
+  }
+  function P(e) {
+    const nid = e.national_id || "";
+    const fem = e.gender ? /^ان/.test(norm(e.gender)) : (/^[23]\d{13}$/.test(nid) ? +nid[12] % 2 === 0 : false);
+    const title = e.job_title || "", lv = parseLevel(e.job_level), nt = norm(title);
+    const med = /طبيب|اطباء|طب بشر|صيدل|اسنان|تمريض|علاج طبيع|طب بيطري|فني معمل|فنى معمل/.test(nt + " " + norm(e.job_type_group || ""));
+    const lq = /صيدل/.test(nt) ? (fem ? "الصيدلانية" : "الصيدلي") : /طبيب|اطباء|طب بشر/.test(nt) ? (fem ? "الطبيبة" : "الطبيب") : (fem ? "السيدة" : "السيد");
+    return {
+      name: e.full_name || BL, nid, ins: e.insurance_no || "", fem, med, lq, llq: "لل" + lq.slice(2),
+      sayed: fem ? "السيدة" : "السيد", h: fem ? "ها" : "ه", lh: fem ? "لها" : "له", t: fem ? "ة" : "", bayan: fem ? "بياناتها" : "بياناته",
+      title: lv.i >= 0 && title ? `${title} ${NUM_RANK[lv.i]}` : title || BL, grade: lv.i >= 0 ? NUM_FEM[lv.i] : (e.job_level || ""),
+      entity: e.work_entity || BL, birth: dm(e.birth_date), appt: dm(e.appointment_date),
+      qual: [e.qualification, e.qualification_year].filter(Boolean).join(" "), sg: e.job_type_group || "", jg: e.job_group || "",
+      cadre: e.cadre && /خاص/.test(e.cadre) ? "كادر خاص" : "كادر عام",
+    };
+  }
+  const PRE_COMMON = ["القانون رقم 70 لسنة 1975 بإنشاء جامعة حلوان.",
+    "قرار رئيس مجلس الوزراء رقم (4329) لسنة 2025 المتضمن في مادته الأولى تستبدل عبارة جامعة حلوان بعبارة جامعة العاصمة أينما وردت في اللائحة التنفيذية لقانون تنظيم الجامعات.",
+    "قانون الخدمة المدنية رقم 81 لسنة 2016.", "القرار رقم (1773) بتاريخ 1/6/2024 بتفويضنا في بعض الاختصاصات."];
+  const PRE_MED = "القانون رقم 118 لسنة 2015 بشأن سريان أحكام الفصل الخامس في القانون رقم 14 لسنة 2014 على العاملين بالمستشفيات الجامعية والإدارات الطبية ومستشفيات الطلبة بالجامعات.";
+  const PRE_PRES = ["القانون رقم 49 لسنة 1972 بشأن تنظيم الجامعات وتعديلاته.", "والقانون رقم 70 لسنة 1975 بإنشاء جامعة حلوان.",
+    "وقرار رئيس مجلس الوزراء رقم (4329) لسنة 2025 بتغيير اسم جامعة حلوان إلى جامعة العاصمة.", "وقانون الخدمة المدنية رقم 81 لسنة 2016 ولائحته التنفيذية."];
+  const EXEC = "على جميع الجهات المختصة تنفيذ هذا القرار كل فيما يخصه.";
+
+  // ---------- الإجازات: مذكرة + قرار (نفس صياغة السيستم القديم)
+  const LAW = {
+    spouse: 'تنص الفقرة الأولى من المادة 53 من قانون الخدمة المدنية رقم 81 لسنة 2016 على الآتي:-\n"يُمنح الزوج أو الزوجة إذا سافر أحدهما إلى الخارج للعمل أو للدراسة لمدة ستة أشهر على الأقل اجازة بدون أجر مدة بقاء الزوج أو الزوجة في الخارج، وفي جميع الأحوال يتعين على الوحدة أن تستجيب لطلب الزوج أو الزوجة".',
+    child: 'تنص الفقرة الثالثة من المادة 53 من قانون الخدمة المدنية رقم 81 لسنة 2016 على:-\n"مع مراعاة أحكام قانون الطفل الصادر بالقانون رقم (12) لسنة 1996 تستحق الموظفة اجازة بدون أجر لرعاية طفلها لمدة عامين على الأكثر في المرة الواحدة وبحد أقصى ستة أعوام طوال مدة عملها بالخدمة المدنية".\nواستثناءً من أحكام قانون التأمين الاجتماعي المشار إليه، تتحمل الوحدة اشتراكات التأمين المستحقة عليها وعلى الموظفة.',
+    income: 'تنص الفقرة الثانية من المادة 53 من قانون الخدمة المدنية رقم 81 لسنة 2016 على الآتي:-\n"يجوز للسلطة المختصة منح الموظف اجازة بدون أجر للأسباب التي يبديها وتقدرها السلطة المختصة ووفقاً لحاجة العمل".',
+    parttime: 'تنص المادة (54) من قانون الخدمة المدنية الصادر بالقانون رقم 81 لسنة 2016 على الآتي:-\n"يجوز للسلطة المختصة، وفقاً للقواعد التي تضعها، الترخيص للموظف بأن يعمل بعض الوقت بناءً على طلبه وذلك مقابل نسبة من الأجر".\nكما تنص المادة رقم (147) من اللائحة التنفيذية لذات القانون على:-\n"يجوز للسلطة المختصة الترخيص للموظف بأن يعمل ثلاثة أيام عمل أيًّا ما كان أيام العمل بالوحدة، وفي هذه الحالة يحصل الموظف على (65%) من أجره الوظيفي والمكمل والاجازات الاعتيادية والمرضية والعارضة المقررة".',
+  };
+  LAW.special = LAW.income;
+  const MANSHOUR = "والمنشور رقم (1) بتاريخ 12/2/2025 بشأن الضوابط الخاصة بمنح الاجازات (بدون أجر).";
+  function leaveKind(type) {
+    const t = norm(type || "");
+    if (/مرافق/.test(t)) return "spouse";
+    if (/رعايه الطفل|رعايه طفل/.test(t)) return "child";
+    if (/تحسين/.test(t)) return "income";
+    if (/بعض الوقت|جزء من الوقت/.test(t)) return "parttime";
+    return "special";
+  }
+  function leaveDocs(rec, e, prior) {
+    const p = P(e), kind = leaveKind(rec.leave_type), renew = prior.length > 0;
+    const last = prior[prior.length - 1];
+    const firstStart = prior.length ? prior[0].start_date : null;
+    const priorYears = prior.length ? Math.max(1, Math.ceil(((D(last.end_date) || D(last.start_date)) - D(firstStart)) / 864e5 / 365.25 - 0.15)) : 0;
+    const ordNow = ORD[Math.min(priorYears + 1, 10)] || "", ordPrev = ORD[Math.min(Math.max(priorYears, 1), 10)];
+    const country = rec.destination_country || "", inside = rec.direction === "بالداخل" || (country && EGYPT_RX.test(country));
+    const wajha = "للعمل " + (inside ? "بالداخل" : "بالخارج") + (country ? " ب" + country : "");
+    const zawg = p.fem ? "الزوج" : "الزوجة";
+    const L = renew ? "الاجازة الخاصة" : "اجازة خاصة";
+    const obj = { spouse: `${L} بدون مرتب لمرافقة ${zawg} بدولة ${country || BL}`, child: `${L} بدون مرتب لرعاية الطفل`,
+      income: `${L} بدون مرتب (لتحسين الدخل) ${wajha}`, parttime: renew ? "الترخيص بالعمل بعض الوقت" : "ترخيصًا بالعمل بعض الوقت",
+      special: `${L} بدون مرتب (${rec.leave_type || "لظروف خاصة"})` }[kind];
+    const days = "الأحد - الاثنين - الثلاثاء";
+    const cond = { spouse: `على ألا يُصرح ${p.lh} بالعمل خلال تلك الاجازة.`, child: `على أن تتحمل الجامعة باشتراكات التأمين المستحقة عليها وعلى ألا يُصرح ${p.lh} بالعمل خلال تلك الاجازة.`,
+      income: "على أن تتحمل جهة التعاقد كافة الأعباء وعلى ألا تتحمل الجامعة أية تكاليف.", special: `على ألا يُصرح ${p.lh} بالعمل خلال تلك الاجازة.`,
+      parttime: `على أن تكون أيام العمل (${days}) من كل أسبوع مع مراعاة تطبيق نص المادة (147) من اللائحة التنفيذية من القانون رقم 81 لسنة 2016.` }[kind];
+    const fiItar = ["spouse", "income", "child"].includes(kind) ? ` (في إطار العام ${ordNow} ${p.lh} بالاجازة)` : "";
+    const dur = durPhrase(rec.start_date, rec.end_date, rec.duration_text), from = dm(rec.start_date) || BL, to = dm(rec.end_date) || BL;
+    const prevLine = renew ? `القرار رقم (${last.decision_number || BL}) بتاريخ ${dm(last.decision_date) || BL} بتجديد ${obj} ${p.llq}/ **${p.name}** ${p.title} ب${p.entity} لمدة عام ينتهي في ${dm(last.end_date) || BL}${fiItar ? ` (في إطار العام ${ordPrev} ${p.lh} بالاجازة)` : ""}` : "";
+    let sabqa = "- لا يوجد";
+    if (renew) sabqa = prior.length > 1 ? `- ${obj.replace("الاجازة الخاصة", "اجازة خاصة")} اعتبارًا من ${dm(firstStart) || BL} جُددت حتى ${dm(last.end_date) || BL}${fiItar ? ` (في إطار العام ${ordPrev} ${p.lh} بالاجازة)` : ""}.`
+      : `- ${obj.replace("الاجازة الخاصة", "اجازة خاصة")} اعتبارًا من ${dm(last.start_date) || BL} حتى ${dm(last.end_date) || BL}.`;
+    const rows = [["الاسم", p.name, "جهة العمل", p.entity], ["تاريخ الميلاد", p.birth, "تاريخ التعيين", p.appt], ["المؤهل", p.qual],
+      ["الوظيفة", p.title, "الدرجة", p.grade], ["المجموعة النوعية", p.sg, "مجموعة الوظائف", p.jg]];
+    if (kind === "spouse") rows.push([`جهة عمل ${zawg} بـ ج.م.ع`, "---------", `الدولة التي ${p.fem ? "يعمل" : "تعمل"} بها ${zawg} بالخارج`, country]);
+    if (kind === "child") rows.push(["تاريخ ميلاد الطفل", BL]);
+    if (kind === "income") rows.push(["جهة التعاقد", BL, inside ? "الجهة" : "الدولة", country]);
+    rows.push([kind === "parttime" ? "التراخيص السابقة" : "الاجازات السابقة", sabqa]);
+    rows.push([kind === "parttime" ? "الترخيص المطلوب" : "الاجازة المطلوبة", `${renew ? "تجديد" : "منح"} ${obj} اعتبارًا من ${from}.`]);
+    const actL = renew ? "لتجديد" : "لمنح";
+    const pre = kind === "parttime" ? "" : `بتاريخ ${BL} ${p.fem ? "تقدمت" : "تقدم"} ${p.sayed} المذكور${p.t} ${p.bayan} فيما بعد بطلب ${actL} ${obj} وقد ${p.fem ? "أرفقت" : "أرفق"} المستندات المطلوبة ${actL} تلك الاجازة وموافقة جهة عمل${p.h} وهي:-`;
+    let after = kind === "parttime"
+      ? `بتاريخ ${BL} ورد كتاب ${p.med ? "الإدارة العامة للشئون الطبية" : "جهة العمل"} مرفقًا به الطلب المقدم من ${p.lq} المذكور${p.t} ${p.bayan} بعاليه والذي ${p.fem ? "تلتمس" : "يلتمس"} فيه الموافقة على ${renew ? "تجديد" : "منح"} الترخيص بالعمل بعض الوقت لمدة ${dur} اعتبارًا من ${from} على أن تكون أيام العمل (${days}) من كل أسبوع.\nأشر السيد الأستاذ / ${p.med ? "أمين الجامعة المساعد لشئون التعليم والطلاب والمشرف على القطاع" : "رئيس الإدارة المركزية للموارد البشرية"} بتاريخ ${BL} على الطلب (لا مانع بما لا يخالف اللوائح والقوانين).`
+      : `أشر السيد الأستاذ / رئيس الإدارة المركزية للموارد البشرية بتاريخ ${BL} على طلب${p.h} (عمليات الموارد البشرية لاتخاذ اللازم).`;
+    if (kind === "income") after += `\nوافق السيد الأستاذ الدكتور / عميد الكلية بتاريخ ${BL} على طلب${p.h}.`;
+    const findings = [];
+    if (renew) findings.push(`سبق وأن صدر قرار السيد اللواء / أمين جامعة العاصمة رقم (${last.decision_number || BL}) بتاريخ ${dm(last.decision_date) || BL} بتجديد ${obj} ${p.llq} المذكور${p.t} لمدة عام ينتهي في ${dm(last.end_date) || BL}${kind === "parttime" ? ` على أن تكون أيام العمل (${days}) من كل أسبوع` : fiItar ? ` (في إطار العام ${ordPrev} ${p.lh} بالاجازة)` : ""}.`);
+    if (kind === "parttime" && p.med) findings.push("وطبقًا للقانون رقم 118 لسنة 2015 بشأن سريان أحكام الفصل الخامس في القانون رقم 14 لسنة 2014 على العاملين بالمستشفيات الجامعية والإدارات الطبية ومستشفيات الطلبة بالجامعات.");
+    findings.push(LAW[kind]); findings.push(MANSHOUR);
+    const closing = `فالإدارة تتشرف بعرض الأمر على سيادتكم للتفضل بالموافقة على ${renew ? "تجديد" : "منح"} ${obj} ${p.llq} المذكور${p.t} ${p.bayan} بعاليه لمدة ${dur} اعتبارًا من ${from}${fiItar} ${cond}\nوفي حالة الموافقة يُرجى اعتماد القرار المرفق،،،`;
+    const title = `${renew ? "تجديد" : "منح"} ${obj} — ${p.name}`;
+    const preD = PRE_COMMON.slice(); if (p.med) preD.splice(2, 0, PRE_MED); if (prevLine) preD.push(prevLine);
+    const item1 = kind === "parttime"
+      ? `اعتبارًا من ${from} ${renew ? "يُجدد" : "يُمنح"} الترخيص بالعمل بعض الوقت ${p.llq}/ **${p.name}** ${p.title} ب${p.entity} لمدة ${dur} ينتهي في ${to} ${cond}`
+      : `اعتبارًا من ${from} ${renew ? "تُجدد" : "تُمنح"} ${obj} ${p.llq}/ **${p.name}** ${p.title} ب${p.entity} لمدة ${dur} ينتهي في ${to}${fiItar} ${cond}`;
+    const items = [item1];
+    if (!renew) items.push(`على جهة عمل ${p.lq} المذكور${p.t} توقيع${p.h} بالعلم على القرار وإخلاء طرف${p.h} ورفع اسم${p.h} من كشوف الحضور والانصراف اعتبارًا من تاريخ القيام ${kind === "parttime" ? "بالترخيص" : "بالاجازة"} وموافاة الإدارة العامة لعمليات الموارد البشرية ${kind === "parttime" ? "بأصل إقرار" : "بإقرار"} القيام وإخلاء الطرف في موعد أقصاه خمسة أيام من تاريخ صدور القرار.`);
+    if (kind !== "parttime") { items.push(`الرقم القومي:- ${p.nid || BL} – الرقم التأميني:- ${p.ins || BL}`); items.push("على جهة العمل موافاة المنطقة التأمينية المختصة بصورة من القرار."); }
+    items.push(EXEC);
+    const view = `ما عرضته الإدارة العامة لعمليات الموارد البشرية ${renew ? "بتجديد" : "بمنح"} ${obj} ${p.llq}/ **${p.name}** ${p.title} ب${p.entity} لمدة ${dur}${fiItar} اعتبارًا من ${from}.\nموافقتنا بتاريخ    /    / ${new Date().getFullYear()}.`;
+    return { title, pages: [memoPage({ key: "leaves", cadre: p.cadre, title, rows, pre, after, findings, closing }),
+      decisionPage({ authority: "أمين الجامعة", pre: preD, view, items })] };
+  }
+
+  // ---------- الندب: قرار
+  function secondmentDocs(rec, e, prior) {
+    const p = P(e), renew = prior.length > 0, last = prior[prior.length - 1];
+    const toUni = rec.direction === "إلى الجامعة";
+    const src = toUni ? (rec.source_entity || BL) : p.entity, dst = toUni ? `جامعة العاصمة / ${p.entity}` : (rec.destination_entity || BL);
+    const ordm = ["", "أول", "ثان", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر"][Math.min(prior.length + 1, 10)];
+    const from = dm(rec.start_date) || BL, to = dm(rec.end_date) || BL, dur = durPhrase(rec.start_date, rec.end_date, rec.duration_text);
+    const pre = PRE_COMMON.slice(0, 2).concat(["قانون الخدمة المدنية رقم 81 لسنة 2016 ولائحته التنفيذية.", PRE_COMMON[3]]);
+    if (renew) pre.push(`القرار رقم (${last.decision_number || BL}) بتاريخ ${dm(last.decision_date) || BL} بندب ${p.lq}/ **${p.name}** ${p.title} من ${src} للعمل ب${dst} لمدة ينتهي في ${dm(last.end_date) || BL}.`);
+    const verb = renew ? "تجديد ندب" : "ندب";
+    const view = `موافقة السيد الأستاذ الدكتور / رئيس الجامعة بتاريخ ${BL} على ${verb} ${p.lq}/ **${p.name}** ${p.title} من ${src} للعمل ب${dst} لمدة ${dur} (${ordm}) اعتبارًا من ${from} ينتهي في ${to}.`;
+    const items = [`اعتبارًا من ${from} ${renew ? "يُجدد ندب" : "يُندب"} ${p.lq}/ **${p.name}** ${p.title} من ${src} للعمل ب${dst} لمدة ${dur} (${ordm}) ينتهي في ${to}.`, EXEC];
+    const title = `قرار ${verb} — ${p.name}`;
+    return { title, pages: [decisionPage({ authority: rec.authority || "أمين الجامعة", pre, view, items })] };
+  }
+
+  // ---------- إنهاء الخدمة: قرار رئيس الجامعة
+  function terminationDocs(rec, e) {
+    const p = P(e), t = norm(rec.termination_type || "");
+    const pre = ["القانون رقم 49 لسنة 1972 بشأن تنظيم الجامعات وتعديلاته.", "والقانون رقم 70 لسنة 1975 بإنشاء جامعة حلوان.", "وقانون الخدمة المدنية رقم 81 لسنة 2016.", "وقانون التأمينات الاجتماعية والمعاشات رقم 148 لسنة 2019."];
+    let item, view = "", title;
+    if (/معاش|سن/.test(t) || !rec.termination_type) {
+      const b = D(e.birth_date), end = rec.termination_date ? D(rec.termination_date) : (b ? addD(addY(b, 60), 1) : null);
+      pre.push(`شهادة الميلاد الموجودة بملف خدمة ${p.sayed}/ **${p.name}** والتي توضح أن تاريخ ميلاد ${p.fem ? "سيادتها" : "سيادته"} في ${p.birth || BL}.`);
+      item = `اعتبارًا من ${dm(end) || BL} تنتهي خدمة ${p.sayed}/ **${p.name}** – ${p.title} ب${p.entity} لإحالت${p.h} للمعاش لبلوغ${p.h} السن القانوني المقرر لانتهاء الخدمة.`;
+      title = `إنهاء خدمة لبلوغ السن القانوني — ${p.name}`;
+    } else {
+      const why = /استقال/.test(t) ? `لقبول استقالت${p.h}` : /وفا/.test(t) ? "للوفاة" : /انقطاع/.test(t) ? "للانقطاع عن العمل بدون إذن وفقًا للإجراءات القانونية" : `(${rec.termination_type})`;
+      view = `ما عرضته الإدارة العامة لعمليات الموارد البشرية بشأن إنهاء خدمة ${p.sayed}/ **${p.name}** ${why}.`;
+      item = `اعتبارًا من ${dm(rec.termination_date) || BL} تنتهي خدمة ${p.sayed}/ **${p.name}** – ${p.title} ب${p.entity} ${why}.`;
+      title = `إنهاء خدمة ${why} — ${p.name}`;
+    }
+    return { title, pages: [decisionPage({ authority: rec.authority || "رئيس الجامعة", pre, view, items: [item, EXEC] })] };
+  }
+
+  // ---------- الجزاءات: قرار جزاء + قرار محو جماعي
+  function penaltyPhrase(r, p) {
+    const d = +r.deduction_days || 0;
+    if (/خصم/.test(r.penalty_type || "") && d) return `بخصم ${d === 1 ? "يوم" : d === 2 ? "يومين" : d <= 10 ? d + " أيام" : d + " يومًا"} من أجر${p.h}`;
+    return "ب" + (r.penalty_type || BL);
+  }
+  function penaltyDocs(r, e) {
+    const p = P(e);
+    const pre = PRE_PRES.concat([`ومذكرة نتيجة التحقيق رقم (${BL}) بتاريخ ${BL}.`]);
+    const view = `ما عرضته الإدارة العامة لعمليات الموارد البشرية بشأن نتيجة التحقيق مع ${p.lq}/ **${p.name}** ${p.title} ب${p.entity}.`;
+    const items = [`مجازاة ${p.lq}/ **${p.name}** – ${p.title} ب${p.entity} ${penaltyPhrase(r, p)}${r.reason ? ` لما نُسب إلي${p.h} من ${r.reason}` : ""}.`,
+      `على جهة العمل إخطار ${p.lq} المذكور${p.t} بهذا القرار وإيداع صورة منه بملف خدمت${p.h}.`, EXEC];
+    return { title: `قرار جزاء — ${p.name}`, pages: [decisionPage({ authority: r.authority_signed_by || "رئيس الجامعة", pre, view, items })] };
+  }
+  function erasureYears(r) {
+    const t = norm(r.penalty_type || ""), d = +r.deduction_days || 0;
+    if (/فصل|احاله.*معاش/.test(t)) return null;
+    if (/خصم/.test(t)) return !d ? 0 : d <= 5 ? 1 : d <= 15 ? 2 : d <= 30 ? 3 : 4;
+    if (/انذار|تنبيه/.test(t)) return 1;
+    if (/لوم/.test(t)) return 2;
+    return 4;
+  }
+  const erasureDue = (r) => { const y = erasureYears(r), b = D(r.penalty_date || r.decision_date); return y && b ? addY(b, y) : null; };
+  function erasureDecision(list) {
+    const pre = PRE_PRES.concat(["والمادة (67) من قانون الخدمة المدنية رقم 81 لسنة 2016 بشأن محو الجزاءات التأديبية بانقضاء المدد المقررة."]);
+    const view = "ما عرضته الإدارة العامة لعمليات الموارد البشرية بشأن محو الجزاءات التأديبية الموقعة على السادة الموضحة أسماؤهم بالكشف المرفق لانقضاء المدد المقررة قانونًا.";
+    const items = ["تُمحى الجزاءات التأديبية الموقعة على السادة الموضحة أسماؤهم وبياناتهم بالكشف المرفق، ويترتب على المحو اعتبار الجزاء كأن لم يكن بالنسبة للمستقبل.", EXEC];
+    const annex = annexTable("كشف بأسماء السادة المستحقين لمحو الجزاءات", ["الاسم", "الرقم القومي", "جهة العمل", "الجزاء", "رقم وتاريخ قرار الجزاء", "تاريخ استحقاق المحو"],
+      list.map((r) => [r.employees.full_name, r.employees.national_id, r.employees.work_entity, r.penalty_type + (r.deduction_days ? ` ${r.deduction_days} يوم` : ""), `${r.decision_number || ""} — ${dm(r.decision_date)}`, dm(erasureDue(r))]));
+    return { title: "قرار محو جزاءات", pages: [decisionPage({ authority: "رئيس الجامعة", pre, view, items, annex })] };
+  }
+
+  // ---------- الترقيات: قرار فردي أو جماعي بكشف
+  function nextLevel(level) {
+    const { i, letter } = parseLevel(level);
+    if (i < 0 || !letter) return null;
+    if (i === 0 && letter === "ا") return { to: "منح حافز (استيفاء 3 سنوات في الأول (أ))", wait: 3, incentive: true };
+    if (letter === "ج") return { to: `${NUMS_D[i]} (ب)`, wait: 3 };
+    if (letter === "ب") return { to: `${NUMS_D[i]} (أ)`, wait: i === 0 ? 1 : 3 };
+    return { to: `${NUMS_D[i - 1]} (${i - 1 >= 2 ? "ج" : "ب"})`, wait: 3 };
+  }
+  function promotionDecision(list, eff) {
+    const pre = PRE_PRES.concat([`ومحضر لجنة الموارد البشرية بجلستها المنعقدة بتاريخ ${BL}.`]);
+    const single = list.length === 1, x = list[0];
+    const view = single ? `ما عرضته الإدارة العامة لعمليات الموارد البشرية بشأن ترقية ${P(x.e).lq}/ **${x.e.full_name}** بالأقدمية.`
+      : "ما عرضته الإدارة العامة لعمليات الموارد البشرية بشأن ترقية السادة الموضحة أسماؤهم بالكشف المرفق بالأقدمية.";
+    const items = [single ? `يُرقى ${P(x.e).lq}/ **${x.e.full_name}** – ${x.e.job_title || ""} ب${x.e.work_entity || BL} من المستوى ${x.from || BL} إلى المستوى ${x.to || BL} اعتبارًا من ${dm(x.eff || eff) || BL} مع ما يترتب على ذلك من آثار.`
+      : `يُرقى السادة الموضحة أسماؤهم وبياناتهم بالكشف المرفق إلى المستويات الموضحة قرين كل منهم اعتبارًا من ${dm(eff) || BL} مع ما يترتب على ذلك من آثار.`, EXEC];
+    const annex = single ? "" : annexTable("كشف بأسماء السادة المرقين", ["الاسم", "الرقم القومي", "الوظيفة", "جهة العمل", "من مستوى", "إلى مستوى"],
+      list.map((y) => [y.e.full_name, y.e.national_id, y.e.job_title, y.e.work_entity, y.from, y.to]));
+    return { title: single ? `قرار ترقية — ${x.e.full_name}` : "قرار ترقية جماعي", pages: [decisionPage({ authority: "رئيس الجامعة", pre, view, items, annex })] };
+  }
+
+  // ---------- مذكرة عامة بنص حر
+  function freeMemo(key, e) {
+    const p = e ? P(e) : null;
+    return { title: "مذكرة عرض", pages: [memoPage({ key, cadre: p && p.cadre, to: "president", title: BL,
+      rows: p ? [["الاسم", p.name, "جهة العمل", p.entity], ["الوظيفة", p.title, "الدرجة", p.grade], ["الرقم القومي", p.nid]] : [],
+      pre: `بتاريخ ${BL} ورد ${BL}`, after: `العرض :\n${BL}\nالرأى :\n${BL}`, findings: [], closing: `فالإدارة تتشرف بعرض الأمر على سيادتكم للتفضل بالموافقة على ${BL}،،،` })] };
+  }
+
+  // ---------- يجيب السجلات السابقة لنفس الموظف ويطلع مستند السجل
+  async function docsForRecord(key, rec, w) {
+    w = openDoc("مستند", w); if (!w) return;
+    try {
+      const { data: e } = await sb.from("employees").select(EMPCOLS).eq("id", rec.employee_id).maybeSingle();
+      if (!e) throw new Error("الموظف غير موجود");
+      let out;
+      if (key === "leaves" || key === "secondments") {
+        const { data: all } = await sb.from(key).select("*").eq("employee_id", rec.employee_id).eq("archived", false).order("start_date");
+        const kindOf = (r) => key === "leaves" ? leaveKind(r.leave_type) : r.secondment_type;
+        const prior = (all || []).filter((r) => r.id !== rec.id && kindOf(r) === kindOf(rec) && r.start_date && rec.start_date && r.start_date < rec.start_date);
+        out = key === "leaves" ? leaveDocs(rec, e, prior) : secondmentDocs(rec, e, prior);
+      } else if (key === "terminations") out = terminationDocs(rec, e);
+      else if (key === "penalties") out = penaltyDocs(rec, e);
+      else if (key === "promotions") out = promotionDecision([{ e, from: rec.from_level, to: rec.to_level, eff: rec.effective_date }], rec.effective_date);
+      fillDoc(w, out.title, out.pages);
+    } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر تجهيز المستند: ${esc(err.message)}</div>`; }
+  }
+  // تجديد افتراضي: يبدأ اليوم التالي لنهاية السجل ولمدة عام
+  function renewalOf(r) {
+    const s = addD(D(r.end_date), 1);
+    return Object.assign({}, r, { id: -1, start_date: iso(s), end_date: iso(addD(addY(s, 1), -1)), duration_text: null, decision_number: null, decision_date: null });
+  }
+
+  // ================================================================ التبويبات داخل كل شاشة
+  const TABS = [["list", "السجلات"], ["alerts", "التنبيهات"], ["stats", "الإحصائيات"], ["docs", "المذكرات والقرارات"]];
+  const cache = {};
+  async function roleRows(key, force) {
+    if (!force && cache[key] && Date.now() - cache[key].t < 60000) return cache[key].rows;
+    const rows = await fetchAll(key, `*, employees!inner(${EMPCOLS})`, (q) => q.eq("archived", false));
+    cache[key] = { t: Date.now(), rows }; return rows;
+  }
+  const latestPer = (rows, kindOf) => {
+    const m = new Map();
+    rows.forEach((r) => { const k = r.employee_id + "|" + kindOf(r); const o = m.get(k); if (!o || (r.start_date || "") > (o.start_date || "")) m.set(k, r); });
+    return [...m.values()];
+  };
+
+  // ---------- حساب التنبيهات لكل شاشة
+  async function computeAlerts(key) {
     const t = today();
-    let qb = sb.from(key).select("*, employees!inner(id,full_name,national_id,work_entity)", { count: "exact" }).eq("archived", false);
+    if (key === "leaves" || key === "secondments") {
+      const rows = await roleRows(key);
+      const kindOf = (r) => key === "leaves" ? leaveKind(r.leave_type) : r.secondment_type;
+      const last = latestPer(rows, kindOf).filter((r) => r.employees.service_status === "بالخدمة");
+      const groups = [
+        { id: "s30", label: "تنتهي خلال 30 يومًا", color: "#b42318", rows: last.filter((r) => r.end_date && r.end_date >= t && daysTo(r.end_date) <= 30) },
+        { id: "s60", label: "تنتهي خلال 31 إلى 60 يومًا", color: "#b54708", rows: last.filter((r) => r.end_date && daysTo(r.end_date) > 30 && daysTo(r.end_date) <= 60) },
+        { id: "exp", label: "انتهت خلال آخر 6 شهور ولم تُجدد (لازم تجديد أو عودة للعمل)", color: "#7a2e0e", rows: last.filter((r) => r.end_date && r.end_date < t && daysTo(r.end_date) >= -183) },
+        { id: "noend", label: "بدون تاريخ نهاية (راجع القرار وكمّل التاريخ)", color: "#475467", rows: last.filter((r) => !r.end_date) },
+      ];
+      groups.forEach((g) => g.rows.sort((a, b) => (a.end_date || "").localeCompare(b.end_date || "")));
+      return { groups, cols: (r) => [key === "leaves" ? r.leave_type : r.secondment_type, key === "leaves" ? (r.destination_country || "") : (r.destination_entity || ""), dmy(r.end_date), r.end_date ? (daysTo(r.end_date) >= 0 ? `باقي ${daysTo(r.end_date)} يوم` : `من ${-daysTo(r.end_date)} يوم`) : "—"],
+        heads: ["النوع", key === "leaves" ? "الدولة" : "إلى جهة", "تاريخ النهاية", "المدة"], renew: true };
+    }
+    if (key === "penalties") {
+      const rows = (await roleRows(key)).filter((r) => r.status === "ساري");
+      const due = [], soon = [], unk = [];
+      rows.forEach((r) => { const y = erasureYears(r); const d = erasureDue(r); r._due = d;
+        if (y === 0 || (!D(r.penalty_date || r.decision_date) && y)) unk.push(r); else if (d) { const n = Math.round((d - D(t)) / 864e5); if (n <= 0) due.push(r); else if (n <= 60) soon.push(r); } });
+      return { groups: [
+        { id: "due", label: "مستحقة المحو الآن (حسب المادة 67 من قانون الخدمة المدنية)", color: "#067647", rows: due, erase: true },
+        { id: "soon", label: "تستحق المحو خلال 60 يومًا", color: "#b54708", rows: soon },
+        { id: "unk", label: "ناقصها بيانات لحساب المحو (أيام الخصم أو تاريخ القرار)", color: "#475467", rows: unk },
+      ], cols: (r) => [r.penalty_type + (r.deduction_days ? ` ${r.deduction_days} يوم` : ""), r.decision_number || "", dmy(r.penalty_date || r.decision_date), r._due ? dm(r._due) : "—"],
+      heads: ["الجزاء", "رقم القرار", "تاريخ الجزاء", "يستحق المحو في"],
+      note: "مدد المحو: سنة للإنذار والخصم حتى 5 أيام، سنتان للوم والخصم من 6 إلى 15 يومًا، 3 سنوات للخصم من 16 إلى 30 يومًا، 4 سنوات لباقي الجزاءات. الفصل والإحالة للمعاش لا يُمحيان." };
+    }
+    if (key === "promotions") {
+      const now = D(t), y = now.getUTCMonth() > 5 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
+      const E = D(`${y}-06-30`), eff = `${y}-07-01`;
+      const emps = await fetchAll("employees", EMPCOLS, (q) => q.eq("archived", false).eq("service_status", "بالخدمة").not("grade_date", "is", null));
+      const due = [], inc = [];
+      emps.forEach((e) => {
+        if (e.employment_status && !/مثبت/.test(e.employment_status)) return;
+        const nx = nextLevel(e.job_level); if (!nx) return;
+        const d = addD(addY(D(e.grade_date), nx.wait), -1); if (!d || d > E) return;
+        const x = { e, employees: e, employee_id: e.id, from: e.job_level, to: nx.to, eff, _due: d };
+        (nx.incentive ? inc : due).push(x);
+      });
+      due.sort((a, b) => a._due - b._due);
+      return { groups: [
+        { id: "due", label: `مستحقون للترقية بالأقدمية في تقييم 30/6/${y} (الأثر 1/7/${y})`, color: "#067647", rows: due, promote: true },
+        { id: "inc", label: "في «الأول (أ)» واستوفوا 3 سنوات: منح حافز بدل الترقية", color: "#175cd3", rows: inc },
+      ], cols: (x) => [x.e.job_level, x.to, dm(x.e.grade_date), dm(x._due)], heads: ["المستوى الحالي", "المستوى التالي", "تاريخ المستوى", "تاريخ الاستحقاق"], eff,
+      note: "القاعدة: تاريخ المستوى + 3 سنوات (سنة واحدة من الأول (ب) إلى الأول (أ))، ويُرقى في أول تقييم 30/6 بعدها. المستبعدون: غير المثبتين، ومن لا تاريخ مستوى له، والمستويات خارج السلم بالأقدمية." };
+    }
+    if (key === "terminations") {
+      const lim = iso(addY(addD(D(t), 183), -60));
+      const emps = await fetchAll("employees", EMPCOLS, (q) => q.eq("archived", false).eq("service_status", "بالخدمة").lte("birth_date", lim));
+      emps.forEach((e) => { e._ret = addY(D(e.birth_date), 60); });
+      emps.sort((a, b) => a._ret - b._ret);
+      const T = D(t), wrap = (e) => ({ e, employees: e, employee_id: e.id });
+      return { groups: [
+        { id: "over", label: "تجاوزوا سن الستين ولسه «بالخدمة» (لازم قرار إنهاء خدمة فورًا)", color: "#b42318", rows: emps.filter((e) => e._ret < T).map(wrap), retire: true },
+        { id: "m3", label: "يبلغون الستين خلال 3 شهور", color: "#b54708", rows: emps.filter((e) => e._ret >= T && (e._ret - T) / 864e5 <= 92).map(wrap), retire: true },
+        { id: "m6", label: "يبلغون الستين خلال 3 إلى 6 شهور", color: "#175cd3", rows: emps.filter((e) => (e._ret - T) / 864e5 > 92 && (e._ret - T) / 864e5 <= 184).map(wrap), retire: true },
+      ], cols: (x) => [x.e.job_title || "", dm(x.e.birth_date), dm(x.e._ret), dm(addD(x.e._ret, 1))], heads: ["الوظيفة", "تاريخ الميلاد", "يبلغ الستين في", "الإنهاء اعتبارًا من"] };
+    }
+  }
+
+  async function tabAlerts(key, box) {
+    const cfg = ROLE_SCREENS[key];
+    box.innerHTML = `<div class="empty">جاري حساب التنبيهات…</div>`;
+    let A; try { A = await computeAlerts(key); } catch (err) { box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    box.innerHTML = (A.note ? `<p class="hint">${A.note}</p>` : "") + A.groups.map((g, gi) => `
+      <div class="card" style="border-right:5px solid ${g.color};padding:12px 16px">
+        <div class="emp-head"><h3 style="color:${g.color};margin:0">${g.label} <span class="badge" style="background:${g.color};color:#fff">${g.rows.length.toLocaleString("ar-EG")}</span></h3>
+        <span class="no-print">${g.rows.length ? `<button class="btn light" data-g="${gi}" data-a="pdf">كشف PDF/Word</button> <button class="btn light" data-g="${gi}" data-a="csv">Excel</button>` : ""}
+          ${g.rows.length && A.renew && key === "leaves" ? ` <button class="btn gold" data-g="${gi}" data-a="bulk">مذكرة وقرار تجديد للكل</button>` : ""}
+          ${g.rows.length && A.renew && key === "secondments" ? ` <button class="btn gold" data-g="${gi}" data-a="bulk">قرارات تجديد للكل</button>` : ""}
+          ${g.rows.length && g.erase ? ` <button class="btn gold" data-g="${gi}" data-a="erase">قرار محو جماعي</button>` : ""}
+          ${g.rows.length && g.promote ? ` <button class="btn gold" data-g="${gi}" data-a="promo">قرار ترقية جماعي</button>` : ""}
+          ${g.rows.length && g.retire ? ` <button class="btn gold" data-g="${gi}" data-a="bulk">قرارات إحالة للمعاش للكل</button>` : ""}</span></div>
+        ${g.rows.length ? `<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${A.heads.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
+          ${g.rows.slice(0, 300).map((r, i) => `<tr><td><a href="#/employee/${r.employee_id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td><td class="num">${esc(r.employees.national_id || "")}</td>
+            ${A.cols(r).map((v) => `<td>${v ?? ""}</td>`).join("")}<td class="no-print" style="white-space:nowrap">
+            ${A.renew && r.end_date ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">${key === "leaves" ? "مذكرة وقرار تجديد" : "قرار تجديد"}</button>` : ""}
+            ${g.erase ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="mark">تسجيل المحو</button>` : ""}
+            ${g.promote ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button> <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الترقية</button>` : ""}
+            ${g.retire ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button> <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الإنهاء</button>` : ""}
+            </td></tr>`).join("")}</tbody></table>${g.rows.length > 300 ? `<p class="hint">ظاهر أول 300، والكشف فيه الكل.</p>` : ""}</div>` : `<p class="hint">لا يوجد. ✓</p>`}
+      </div>`).join("");
+    box.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", async () => {
+      const g = A.groups[+b.dataset.g], r = g.rows[+b.dataset.i], a = b.dataset.a;
+      const tableRows = g.rows.map((x) => [x.employees.full_name, x.employees.national_id, x.employees.work_entity, ...A.cols(x).map((v) => String(v ?? "").replace(/<[^>]+>/g, ""))]);
+      const heads = ["الاسم", "الرقم القومي", "جهة العمل", ...A.heads];
+      if (a === "csv") return downloadCsv(`${cfg.title} - ${g.label}`.slice(0, 60), heads, tableRows);
+      if (a === "pdf") { const w = openDoc(g.label); return fillDoc(w, `${cfg.title} - ${g.label}`.slice(0, 70), [reportPage({ key, title: `${cfg.title}: ${g.label}`, sub: `حتى تاريخ ${dm(today())}`, cols: heads, rows: tableRows })], { landscape: true }); }
+      if (a === "erase") { const w = openDoc("قرار محو"); const o = erasureDecision(g.rows); return fillDoc(w, o.title, o.pages); }
+      if (a === "promo") { const w = openDoc("قرار ترقية"); const o = promotionDecision(g.rows, A.eff); return fillDoc(w, o.title, o.pages); }
+      if (a === "one") {
+        if (A.renew) return docsForRecord(key, renewalOf(r));
+        const w = openDoc("قرار");
+        const o = key === "promotions" ? promotionDecision([r], A.eff) : terminationDocs({ termination_type: "الإحالة للمعاش لبلوغ سن الستين" }, r.e);
+        return fillDoc(w, o.title, o.pages);
+      }
+      if (a === "bulk") {
+        if (g.rows.length > 150 && !confirm(`هيتعمل ${g.rows.length} مستند في ملف واحد، ممكن ياخد وقت. تكمل؟`)) return;
+        const w = openDoc("مستندات");
+        try {
+          const pages = [];
+          if (g.retire) g.rows.forEach((x) => pages.push(...terminationDocs({ termination_type: "الإحالة للمعاش لبلوغ سن الستين" }, x.e).pages));
+          else {
+            const all = await roleRows(key), kindOf = (x) => key === "leaves" ? leaveKind(x.leave_type) : x.secondment_type;
+            g.rows.filter((x) => x.end_date).forEach((x) => {
+              const rn = renewalOf(x), prior = all.filter((y) => y.employee_id === x.employee_id && kindOf(y) === kindOf(x) && y.start_date && y.start_date < rn.start_date).sort((p, q) => p.start_date.localeCompare(q.start_date));
+              pages.push(...(key === "leaves" ? leaveDocs(rn, x.employees, prior) : secondmentDocs(rn, x.employees, prior)).pages);
+            });
+          }
+          fillDoc(w, `${cfg.title} - ${g.label}`.slice(0, 70), pages);
+        } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر: ${esc(err.message)}</div>`; }
+        return;
+      }
+      if (a === "mark") {
+        if (!confirm(`تسجيل محو جزاء ${r.employees.full_name} بتاريخ اليوم؟`)) return;
+        const { error } = await sb.from("penalties").update({ status: "ممحو", erasure_date: today() }).eq("id", r.id);
+        if (error) return alertBox("تعذّر: " + error.message);
+        delete cache.penalties; return tabAlerts(key, box);
+      }
+      if (a === "reg") {
+        const pre = key === "promotions" ? { employee_id: r.e.id, employees: r.e, from_level: r.from, to_level: r.incentive ? "" : r.to, effective_date: r.eff }
+          : { employee_id: r.e.id, employees: r.e, termination_type: "الإحالة للمعاش لبلوغ سن الستين", termination_date: iso(addD(r.e._ret, 1)), authority: "رئيس الجامعة" };
+        location.hash = `#/${key}?t=list`;
+        setTimeout(() => openForm(key, null, () => { delete cache[key]; route(); }, pre), 700);
+      }
+    }));
+  }
+
+  // ---------- الإحصائيات
+  function countBy(rows, fn) { const m = new Map(); rows.forEach((r) => { const k = fn(r) || "غير محدد"; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); }
+  function bars(title, entries, top = 12) {
+    const max = Math.max(1, ...entries.map((e) => e[1]));
+    return `<div class="card" style="padding:12px 16px"><h3 style="margin:0 0 8px">${title}</h3>${entries.slice(0, top).map(([k, v]) => `
+      <div style="display:grid;grid-template-columns:minmax(120px,38%) 1fr 54px;gap:8px;align-items:center;margin:4px 0;font-size:14px">
+        <span>${esc(k)}</span><span style="background:#e7edf5;border-radius:4px;height:16px"><span style="display:block;height:16px;border-radius:4px;background:#1f4e79;width:${(v / max * 100).toFixed(1)}%"></span></span><b>${v.toLocaleString("ar-EG")}</b></div>`).join("")}
+      ${entries.length > top ? `<p class="hint">+ ${entries.length - top} أخرى</p>` : ""}</div>`;
+  }
+  async function computeStats(key) {
+    const rows = await roleRows(key), t = today(), yr = (s) => (s || "").slice(0, 4) || "غير محدد";
+    const ent = countBy(rows, (r) => r.employees.work_entity);
+    if (key === "leaves" || key === "secondments") {
+      const act = rows.filter((r) => r.start_date && r.start_date <= t && r.end_date && r.end_date >= t);
+      return { cards: [["إجمالي السجلات", rows.length], ["سارية اليوم", act.length], ["تنتهي خلال 60 يومًا", rows.filter((r) => r.end_date && r.end_date >= t && daysTo(r.end_date) <= 60).length],
+          ["بدون تاريخ نهاية", rows.filter((r) => !r.end_date).length], ["عدد الموظفين", new Set(rows.map((r) => r.employee_id)).size]],
+        parts: [[`السارية حسب النوع`, countBy(act, (r) => key === "leaves" ? r.leave_type : r.secondment_type)], ["السارية حسب الاتجاه", countBy(act, (r) => r.direction)],
+          [key === "leaves" ? "السارية حسب الدولة" : "السارية حسب الجهة", countBy(act, (r) => key === "leaves" ? r.destination_country : r.destination_entity)],
+          ["السارية حسب جهة العمل", countBy(act, (r) => r.employees.work_entity)], ["كل السجلات حسب سنة البداية", countBy(rows, (r) => yr(r.start_date)).sort((a, b) => b[0].localeCompare(a[0]))]] };
+    }
+    if (key === "penalties") {
+      const act = rows.filter((r) => r.status === "ساري");
+      return { cards: [["إجمالي الجزاءات", rows.length], ["سارية", act.length], ["ممحوة", rows.length - act.length], ["مستحقة المحو الآن", act.filter((r) => { const d = erasureDue(r); return d && d <= D(t); }).length],
+          ["عدد الموظفين", new Set(rows.map((r) => r.employee_id)).size]],
+        parts: [["حسب نوع الجزاء", countBy(rows, (r) => r.penalty_type)], ["حسب السنة", countBy(rows, (r) => yr(r.decision_date)).sort((a, b) => b[0].localeCompare(a[0]))], ["حسب جهة العمل", ent], ["حسب المعتمد", countBy(rows, (r) => r.authority_signed_by)]] };
+    }
+    if (key === "promotions") {
+      const y = t.slice(0, 4);
+      return { cards: [["إجمالي الترقيات المسجلة", rows.length], [`ترقيات ${y}`, rows.filter((r) => (r.effective_date || "").startsWith(y)).length], ["عدد الموظفين", new Set(rows.map((r) => r.employee_id)).size]],
+        parts: [["حسب المستوى المرقى إليه", countBy(rows, (r) => r.to_level)], ["حسب سنة السريان", countBy(rows, (r) => yr(r.effective_date)).sort((a, b) => b[0].localeCompare(a[0]))], ["حسب جهة العمل", ent]] };
+    }
+    const y = t.slice(0, 4);
+    return { cards: [["إجمالي قرارات إنهاء الخدمة", rows.length], [`إنهاء خدمة ${y}`, rows.filter((r) => (r.termination_date || "").startsWith(y)).length],
+        ["معاش (بلوغ السن)", rows.filter((r) => /معاش|سن/.test(r.termination_type || "")).length], ["استقالة", rows.filter((r) => /استقال/.test(r.termination_type || "")).length], ["وفاة", rows.filter((r) => /وفا/.test(r.termination_type || "")).length]],
+      parts: [["حسب السبب", countBy(rows, (r) => r.termination_type)], ["حسب السنة", countBy(rows, (r) => yr(r.termination_date)).sort((a, b) => b[0].localeCompare(a[0]))], ["حسب جهة العمل", ent]] };
+  }
+  async function tabStats(key, box) {
+    const cfg = ROLE_SCREENS[key];
+    box.innerHTML = `<div class="empty">جاري الحساب…</div>`;
+    let S; try { S = await computeStats(key); } catch (err) { box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    box.innerHTML = `<div class="no-print" style="text-align:left;margin-bottom:8px"><button class="btn light" id="stPdf">تقرير الإحصائيات PDF/Word</button> <button class="btn light" id="stCsv">Excel</button></div>
+      <div class="stats">${S.cards.map(([l, v]) => `<div class="stat"><b>${v.toLocaleString("ar-EG")}</b><span>${l}</span></div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px;margin-top:12px">${S.parts.map(([t, e]) => bars(t, e)).join("")}</div>`;
+    $("#stCsv").onclick = () => downloadCsv(`إحصائيات ${cfg.title}`, ["البند", "القيمة", "العدد"],
+      [...S.cards.map(([l, v]) => ["ملخص", l, v]), ...S.parts.flatMap(([t, e]) => e.map(([k, v]) => [t, k, v]))]);
+    $("#stPdf").onclick = () => {
+      const w = openDoc("إحصائيات");
+      const summary = `<table class="d r"><tr>${S.cards.map(([l]) => `<th>${esc(l)}</th>`).join("")}</tr><tr>${S.cards.map(([, v]) => `<td class="c"><b>${v}</b></td>`).join("")}</tr></table>`
+        + S.parts.map(([t, e]) => `<p><b>${esc(t)}</b></p><table class="d r"><tr><th>البند</th><th style="width:25%">العدد</th></tr>${e.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="c">${v}</td></tr>`).join("")}</table>`).join("");
+      fillDoc(w, `إحصائيات ${cfg.title}`, [reportPage({ key, title: `تقرير إحصائي: ${cfg.title}`, sub: `حتى تاريخ ${dm(today())}`, summary })]);
+    };
+  }
+
+  // ---------- تبويب المذكرات والقرارات: إنشاء مستند لأي موظف + إعدادات الترويسة والتوقيع
+  const DOC_KINDS = {
+    leaves: [["leave", "مذكرة + قرار إجازة (منح أو تجديد تلقائي)"], ["free", "مذكرة عامة بنص حر"]],
+    secondments: [["sec", "قرار ندب (منح أو تجديد تلقائي)"], ["free", "مذكرة عامة بنص حر"]],
+    penalties: [["pen", "قرار جزاء"], ["free", "مذكرة عامة بنص حر"]],
+    promotions: [["promo", "قرار ترقية فردي"], ["free", "مذكرة عامة بنص حر"]],
+    terminations: [["term", "قرار إنهاء خدمة"], ["free", "مذكرة عامة بنص حر"]],
+  };
+  function tabDocs(key, box) {
+    const cfg = ROLE_SCREENS[key];
+    const typeField = { leaves: ["leave_type", "نوع الإجازة", LEAVE_TYPES], secondments: ["secondment_type", "النوع", ["ندب", "إعارة"]],
+      penalties: ["penalty_type", "الجزاء", ROLE_SCREENS.penalties.fields[0][3]], terminations: ["termination_type", "سبب الإنهاء", ROLE_SCREENS.terminations.fields[0][3]],
+      promotions: ["to_level", "إلى مستوى", ROLE_SCREENS.promotions.fields[1][3]] }[key];
+    box.innerHTML = `<div class="card" style="padding:14px 18px"><h3 style="margin-top:0">إنشاء مذكرة أو قرار</h3>
+      <p class="hint">تقدر كمان تطلع مستند لأي سجل من زرار «مستند» في تبويب السجلات، أو مستندات جماعية من تبويب التنبيهات. المستند بيفتح في نافذة تعدّل فيها أي كلمة، وبعدين تطبعه أو تحفظه PDF أو تنزله Word.</p>
+      <form id="dk"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        <label>نوع المستند<select name="kind">${DOC_KINDS[key].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <label style="grid-column:span 2">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="dq" autocomplete="off"><select id="ds" size="5" style="display:none"></select></label>
+        <label>${typeField[1]}<input name="type" list="dkl"><datalist id="dkl">${typeField[2].map((o) => `<option value="${esc(o)}">`).join("")}</datalist></label>
+        ${key === "leaves" || key === "secondments" ? `<label>من<input type="date" name="start"></label><label>المدة بالسنين<input type="number" name="years" value="1" min="1" max="6"></label>
+          <label>${key === "leaves" ? "الدولة / المكان" : "إلى جهة"}<input name="place"></label>` : ""}
+        ${key === "penalties" ? `<label>أيام الخصم<input type="number" name="days"></label><label>السبب<input name="reason"></label>` : ""}
+        ${key === "terminations" ? `<label>تاريخ الإنهاء (فاضي = اليوم التالي لبلوغ الستين)<input type="date" name="date"></label>` : ""}
+        ${key === "promotions" ? `<label>اعتبارًا من<input type="date" name="date"></label>` : ""}
+      </div><button class="btn">إنشاء المستند</button></form></div>
+      <details class="card" style="padding:14px 18px"><summary><b>الترويسة والتوقيعات</b> (بتتحفظ على الجهاز ده)</summary>
+        <div class="filters" style="grid-template-columns:1fr 1fr;margin-top:10px">
+          <label>ترويسة ${cfg.title} (سطر لكل بند؛ {الكادر} يتبدل تلقائيًا)<textarea id="sHead" rows="4">${esc(getSet("head_" + key, HEAD_DEF[key]))}</textarea></label>
+          <label>توقيعات المذكرة (العنوان|الاسم في كل سطر)<textarea id="sMemo" rows="4">${esc(signOf("memo"))}</textarea></label>
+          <label>توقيع قرار أمين الجامعة<textarea id="sSec" rows="2">${esc(signOf("secretary"))}</textarea></label>
+          <label>توقيع قرار رئيس الجامعة<textarea id="sPres" rows="2">${esc(signOf("president"))}</textarea></label>
+          <label>توقيع الكشوف والتقارير<textarea id="sRep" rows="2">${esc(signOf("report"))}</textarea></label>
+        </div><button class="btn" id="sSave">حفظ</button> <button class="btn light" id="sReset">رجوع للأصلي</button> <span id="sMsg"></span></details>`;
+    let emp = null, timer;
+    const qi = $("#dq"), sel = $("#ds");
+    qi.addEventListener("input", () => {
+      emp = null; clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const q = toEn(qi.value).trim(); if (q.length < 2) { sel.style.display = "none"; return; }
+        let qb = sb.from("employees").select(EMPCOLS).eq("archived", false).limit(15);
+        qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((acc, w) => acc.ilike("full_name_norm", `%${w}%`), qb);
+        const { data } = await qb; sel._data = data || [];
+        sel.innerHTML = sel._data.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join("");
+        sel.style.display = sel._data.length ? "" : "none";
+      }, 300);
+    });
+    sel.addEventListener("change", () => { emp = sel._data[+sel.value]; qi.value = sel.options[sel.selectedIndex].text; sel.style.display = "none"; });
+    $("#dk").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, kind = f.kind.value, v = (n) => (f[n] ? f[n].value.trim() : "");
+      if (kind !== "free" && !emp) return alertBox("اختر الموظف من القائمة الأول.");
+      if (kind === "free") { const w = openDoc("مذكرة"); const o = freeMemo(key, emp); return fillDoc(w, o.title, o.pages); }
+      if (kind === "leave" || kind === "sec") {
+        const s = D(v("start")); if (!s) return alertBox("اكتب تاريخ البداية.");
+        const n = Math.max(1, Math.min(6, +v("years") || 1));
+        const rec = { id: -1, employee_id: emp.id, start_date: iso(s), end_date: iso(addD(addY(s, n), -1)) };
+        if (kind === "leave") Object.assign(rec, { leave_type: v("type") || "إجازة خاصة بدون مرتب", destination_country: v("place") });
+        else Object.assign(rec, { secondment_type: v("type") || "ندب", destination_entity: v("place"), direction: "من الجامعة إلى جهة أخرى" });
+        return docsForRecord(key, rec);
+      }
+      const w = openDoc("قرار"); let o;
+      if (kind === "pen") o = penaltyDocs({ penalty_type: v("type") || BL, deduction_days: +v("days") || null, reason: v("reason") }, emp);
+      if (kind === "term") o = terminationDocs({ termination_type: v("type"), termination_date: v("date") || null }, emp);
+      if (kind === "promo") o = promotionDecision([{ e: emp, from: emp.job_level, to: v("type") || (nextLevel(emp.job_level) || {}).to, eff: v("date") }], v("date"));
+      fillDoc(w, o.title, o.pages);
+    });
+    $("#sSave").onclick = () => { putSet("head_" + key, $("#sHead").value); putSet("sign_memo", $("#sMemo").value); putSet("sign_secretary", $("#sSec").value);
+      putSet("sign_president", $("#sPres").value); putSet("sign_report", $("#sRep").value); $("#sMsg").textContent = "تم الحفظ ✓"; };
+    $("#sReset").onclick = () => { ["head_" + key, "sign_memo", "sign_secretary", "sign_president", "sign_report"].forEach((k) => { try { localStorage.removeItem("hr_set_" + k); } catch (e) { /* */ } }); tabDocs(key, box); };
+  }
+
+  // ---------- تصدير السجلات الحالية بالفلتر
+  async function exportList(key, build, label, fmt) {
+    const cfg = ROLE_SCREENS[key];
+    const w = fmt === "csv" ? null : openDoc(cfg.title);
+    try {
+      const rows = await fetchAll(key, `*, employees!inner(${EMPCOLS})`, (q) => build(q.eq("archived", false)));
+      const heads = ["الاسم", "الرقم القومي", "جهة العمل", ...cfg.cols.map((c) => c[1])];
+      const data = rows.map((r) => [r.employees.full_name, r.employees.national_id, r.employees.work_entity, ...cfg.cols.map(([k, , kind]) => kind === "date" ? dm(r[k]) : r[k] ?? "")]);
+      if (fmt === "csv") return downloadCsv(`${cfg.title} - ${label}`, heads, data);
+      fillDoc(w, `كشف ${cfg.title} - ${label}`, [reportPage({ key, title: `كشف ${cfg.title}: ${label}`, sub: `حتى تاريخ ${dm(today())}`, cols: heads, rows: data })], { landscape: true });
+    } catch (err) { if (w) w.document.body.innerHTML = `<div class="bar">تعذّر: ${esc(err.message)}</div>`; else alertBox(err.message); }
+  }
+
+  function buildRoleQuery(cfg, qb, f0, q0) {
+    const t = today();
     if (cfg.period) {
       if (f0 === "active") qb = qb.lte("start_date", t).gte("end_date", t);
       if (f0 === "soon") qb = qb.gte("end_date", t).lte("end_date", addDays(60));
@@ -585,32 +1217,77 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const q = toEn(q0).trim();
     if (/^\d{6,}$/.test(q)) qb = qb.like("employees.national_id", `%${q}%`);
     else if (q) norm(q).split(" ").filter(Boolean).forEach((w) => { qb = qb.ilike("employees.full_name_norm", `%${w.replace(/[%_,()]/g, "")}%`); });
+    return qb;
+  }
+
+  async function pageRole(key, params) {
+    const cfg = ROLE_SCREENS[key];
+    if (!has(key)) { location.hash = "#/home"; return; }
+    document.title = cfg.title + " — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "list";
+    const tabLink = (t) => { const u = new URLSearchParams(params); u.set("t", t); u.delete("p"); return `#/${key}?` + u; };
+    const main = shell("#/" + key, `
+      <div class="card"><div class="emp-head"><h2>${cfg.title}</h2><button class="btn gold no-print" id="addBtn">+ تسجيل ${cfg.single}</button></div>
+        <div class="tabs no-print">${TABS.map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${tabLink(t)}">${l}${t === "alerts" ? ' <span class="badge" id="alCount" style="display:none"></span>' : ""}</a>`).join("")}</div>
+        <div id="formBox"></div><div id="tabBox"></div></div>`);
+    $("#addBtn").addEventListener("click", () => openForm(key, null, () => { delete cache[key]; route(); }));
+    // عدد التنبيهات على التبويب
+    computeAlerts(key).then((A) => {
+      const n = A.groups.filter((g) => !/noend|unk|inc|m6/.test(g.id)).reduce((s, g) => s + g.rows.length, 0), el = $("#alCount");
+      if (el && n) { el.textContent = n.toLocaleString("ar-EG"); el.style.display = ""; }
+      const sb2 = $("#alertStrip");
+      if (sb2 && n) sb2.innerHTML = `<div class="msg" style="background:#fff4e5;border:1px solid #f5b971;color:#7a4b00">⚠ ${A.groups.filter((g) => g.rows.length && !/noend|unk|inc|m6/.test(g.id)).map((g) => `${g.label}: <b>${g.rows.length.toLocaleString("ar-EG")}</b>`).join(" — ")} <a href="${tabLink("alerts")}">عرض التنبيهات</a></div>`;
+    }).catch(() => {});
+    const box = $("#tabBox");
+    if (tab === "alerts") return tabAlerts(key, box);
+    if (tab === "stats") return tabStats(key, box);
+    if (tab === "docs") return tabDocs(key, box);
+
+    const f0 = params.has("f") ? params.get("f") : (cfg.period ? "active" : ""), q0 = params.get("q") || "", pg = Math.max(0, +params.get("p") || 0), PER = 50;
+    const filters = cfg.period ? PERIOD_FILTERS : (cfg.filters || [["", "الكل"]]);
+    const fLabel = (filters.find((x) => x[0] === f0) || ["", "الكل"])[1] + (q0 ? ` — بحث: ${q0}` : "");
+    box.innerHTML = `${cfg.note ? `<p class="hint">${cfg.note}</p>` : ""}<div id="alertStrip"></div>
+        <form id="rf" class="filters" style="grid-template-columns:2fr 1.2fr auto">
+          <label>بحث باسم الموظف أو رقمه القومي<input id="rq" value="${esc(q0)}"></label>
+          <label>عرض<select id="rfil">${filters.map(([v, l]) => `<option value="${v}" ${v === f0 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <button class="btn">عرض</button></form>
+        <div class="no-print" style="margin:4px 0 10px">تصدير الكشف الحالي (${esc(fLabel)}): <button class="btn light" data-x="pdf">PDF / طباعة</button> <button class="btn light" data-x="word">Word</button> <button class="btn light" data-x="csv">Excel</button></div>
+        <div id="rlist"><div class="empty">جاري التحميل…</div></div>`;
+    $("#rf").addEventListener("submit", (e) => {
+      e.preventDefault(); const u = new URLSearchParams(); u.set("f", $("#rfil").value); if ($("#rq").value.trim()) u.set("q", $("#rq").value.trim());
+      location.hash = `#/${key}?` + u;
+    });
+    box.querySelectorAll("button[data-x]").forEach((b) => b.addEventListener("click", () => exportList(key, (q) => buildRoleQuery(cfg, q, f0, q0), fLabel, b.dataset.x)));
+
+    let qb = sb.from(key).select("*, employees!inner(id,full_name,national_id,work_entity)", { count: "exact" }).eq("archived", false);
+    qb = buildRoleQuery(cfg, qb, f0, q0);
     const { data, error, count } = await qb.order(cfg.order, { ascending: f0 === "soon", nullsFirst: false }).range(pg * PER, pg * PER + PER - 1);
     if (!document.body.contains(main)) return;
-    const box = $("#rlist");
-    if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
-    if (!data.length) { box.innerHTML = `<div class="empty">لا توجد سجلات.</div>`; return; }
+    const lb = $("#rlist");
+    if (error) { lb.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    if (!data.length) { lb.innerHTML = `<div class="empty">لا توجد سجلات.</div>`; return; }
     const link = (p) => { const u = new URLSearchParams(params); u.set("p", p); return `#/${key}?` + u; };
-    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
+    lb.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
       ${data.map((r, i) => `<tr><td><a href="#/employee/${r.employees.id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td>
         <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${cell(r[k], kind)}</td>`).join("")}
-        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button></td></tr>`).join("")}
+        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button> <button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button></td></tr>`).join("")}
       </tbody></table></div>
       <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} سجل</span>
         <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
-    box.querySelectorAll("button[data-act]").forEach((b) => b.addEventListener("click", async () => {
+    lb.querySelectorAll("button[data-act]").forEach((b) => b.addEventListener("click", async () => {
       const r = data[+b.dataset.i];
-      if (b.dataset.act === "edit") return openForm(key, r, () => route());
+      if (b.dataset.act === "doc") return docsForRecord(key, r);
+      if (b.dataset.act === "edit") return openForm(key, r, () => { delete cache[key]; route(); });
       if (!confirm(`أرشفة هذا السجل (${r.employees.full_name})؟ يختفي من القوائم ويبقى في سجل التدقيق.`)) return;
       const { error: e2 } = await sb.from(key).update({ archived: true }).eq("id", r.id);
-      if (e2) alertBox("تعذّرت الأرشفة: " + e2.message); else route();
+      if (e2) alertBox("تعذّرت الأرشفة: " + e2.message); else { delete cache[key]; route(); }
     }));
   }
 
-  function openForm(key, row, done) {
+  function openForm(key, row, done, pre) {
     const cfg = ROLE_SCREENS[key], box = $("#formBox");
     const input = ([k, label, type, opts, req]) => {
-      const v = row ? row[k] ?? "" : (k === "status" ? "ساري" : (k === "secondment_type" ? "ندب" : ""));
+      const v = row ? row[k] ?? "" : pre && pre[k] != null ? pre[k] : (k === "status" ? "ساري" : (k === "secondment_type" ? "ندب" : ""));
       const r = req ? "required" : "";
       if (type === "select") return `<label>${label}<select name="${k}" ${r}>${opts.map((o) => `<option value="${esc(o)}" ${String(v) === o ? "selected" : ""}>${o || "—"}</option>`).join("")}</select></label>`;
       if (type === "list") return `<label>${label}<input name="${k}" list="dl_${k}" value="${esc(v)}" ${r}><datalist id="dl_${k}">${opts.map((o) => `<option value="${esc(o)}">`).join("")}</datalist></label>`;
@@ -621,12 +1298,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <h3>${row ? "تعديل " + cfg.single : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>
       <form id="ef"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
         ${row ? `<label>الموظف<input value="${esc(row.employees.full_name)} — ${esc(row.employees.national_id || "")}" disabled></label>`
-          : `<label style="grid-column:1/-1">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="empq" autocomplete="off" required><select id="emps" size="5" style="display:none"></select></label>`}
+          : `<label style="grid-column:1/-1">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="empq" autocomplete="off" required value="${pre && pre.employees ? esc(pre.employees.full_name + " — " + (pre.employees.national_id || "")) : ""}"><select id="emps" size="5" style="display:none"></select></label>`}
         ${cfg.fields.map(input).join("")}</div>
         <button class="btn">حفظ</button> <button type="button" class="btn light" id="fcancel">إلغاء</button></form></div>`;
     box.scrollIntoView({ behavior: "smooth" });
     $("#fcancel").addEventListener("click", () => { box.innerHTML = ""; });
-    let empId = row ? row.employee_id : null, timer;
+    let empId = row ? row.employee_id : pre ? pre.employee_id : null, timer;
     if (!row) {
       const qi = $("#empq"), sel = $("#emps");
       qi.addEventListener("input", () => {
