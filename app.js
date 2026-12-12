@@ -48,8 +48,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   });
 
   const ROLE_LABEL = { admin: "مدير النظام", leaves: "الإجازات", terminations: "إنهاء الخدمة", penalties: "الجزاءات",
-    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", viewer: "اطلاع فقط" };
+    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", service_docs: "وثائق الخدمة", viewer: "اطلاع فقط" };
   const state = { session: null, profile: null };
+  const SETTINGS = {};  // إعدادات مشتركة من قاعدة البيانات
+  async function loadSettings() {
+    const { data } = await sb.from("app_settings").select("key,value");
+    (data || []).forEach((r) => { SETTINGS[r.key] = r.value; });
+  }
   const has = (r) => !!state.profile && (state.profile.roles.includes("admin") || state.profile.roles.includes(r));
   const isAdmin = () => has("admin");
   const can = (r) => has(r) || has("viewer");  // يشوف (صاحب الدور أو اطلاع فقط)
@@ -112,6 +117,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (error || !prof) { await sb.auth.signOut(); return renderLogin("هذا الحساب غير مفعّل في السيستم. تواصل مع مدير النظام.", true); }
     if (!prof.active) { await sb.auth.signOut(); return renderLogin("هذا الحساب موقوف. تواصل مع مدير النظام.", true); }
     state.profile = prof;
+    await loadSettings().catch(() => {});
     resetIdle();
     route();
   }
@@ -126,6 +132,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/promotions", label: "الترقيات", show: () => can("promotions") },
     { href: "#/terminations", label: "إنهاء الخدمة", show: () => can("terminations") },
     { href: "#/sadir", label: "الصادر والوارد", show: () => can("correspondence") },
+    { href: "#/docs", label: "وثائق الخدمة", show: () => can("service_docs") },
     { href: "#/inbox", label: "موضوعاتي", show: () => true },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
@@ -198,7 +205,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -338,7 +345,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             <span class="badge ${e.service_status === "بالخدمة" ? "ok" : "bad"}">${esc(e.service_status)}</span>
             ${e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}</div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> <button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -624,8 +631,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     president: "أ.د / ……|رئيس جامعة العاصمة",
     report: "المدير العام|محمد منسى",
   };
-  const getSet = (k, def) => { try { return localStorage.getItem("hr_set_" + k) || def; } catch (e) { return def; } };
-  const putSet = (k, v) => { try { localStorage.setItem("hr_set_" + k, v); } catch (e) { /* */ } };
+  const getSet = (k, def) => { if (SETTINGS["role." + k]) return SETTINGS["role." + k]; try { return localStorage.getItem("hr_set_" + k) || def; } catch (e) { return def; } };
+  const putSet = (k, v) => { SETTINGS["role." + k] = v; sb.from("app_settings").upsert({ key: "role." + k, value: v }).then(() => {}); };
   const headOf = (key, cadre) => getSet("head_" + key, HEAD_DEF[key]).replace("{الكادر}", cadre || "كادر عام");
   const signOf = (k) => getSet("sign_" + k, SIGN_DEF[k]);
   const authKey = (a) => /رئيس الجامعة/.test(a || "") ? "president" : "secretary";
@@ -1171,7 +1178,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${key === "terminations" ? `<label>تاريخ الإنهاء (فاضي = اليوم التالي لبلوغ الستين)<input type="date" name="date"></label>` : ""}
         ${key === "promotions" ? `<label>اعتبارًا من<input type="date" name="date"></label>` : ""}
       </div><button class="btn">إنشاء المستند</button></form></div>
-      <details class="card" style="padding:14px 18px"><summary><b>الترويسة والتوقيعات</b> (بتتحفظ على الجهاز ده)</summary>
+      <details class="card" style="padding:14px 18px"><summary><b>الترويسة والتوقيعات</b> (مشتركة لكل الأجهزة)</summary>
         <div class="filters" style="grid-template-columns:1fr 1fr;margin-top:10px">
           <label>ترويسة ${cfg.title} (سطر لكل بند؛ {الكادر} يتبدل تلقائيًا)<textarea id="sHead" rows="4">${esc(getSet("head_" + key, HEAD_DEF[key]))}</textarea></label>
           <label>توقيعات المذكرة (العنوان|الاسم في كل سطر)<textarea id="sMemo" rows="4">${esc(signOf("memo"))}</textarea></label>
@@ -1214,7 +1221,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     });
     $("#sSave").onclick = () => { putSet("head_" + key, $("#sHead").value); putSet("sign_memo", $("#sMemo").value); putSet("sign_secretary", $("#sSec").value);
       putSet("sign_president", $("#sPres").value); putSet("sign_report", $("#sRep").value); $("#sMsg").textContent = "تم الحفظ ✓"; };
-    $("#sReset").onclick = () => { ["head_" + key, "sign_memo", "sign_secretary", "sign_president", "sign_report"].forEach((k) => { try { localStorage.removeItem("hr_set_" + k); } catch (e) { /* */ } }); tabDocs(key, box); };
+    $("#sReset").onclick = () => { putSet("head_" + key, HEAD_DEF[key]); ["memo", "secretary", "president", "report"].forEach((k) => putSet("sign_" + k, SIGN_DEF[k])); tabDocs(key, box); };
   }
 
   // ---------- تصدير السجلات الحالية بالفلتر
@@ -1745,6 +1752,259 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ${done.length ? `<h3>رديت عليها ولسه مفتوحة (${done.length})</h3>${tbl(done)}` : ""}`;
   }
 
+
+  // ================================================================ وثائق الخدمة: إفادة + بيان حالة + بيان للعلاقات الثقافية + بيان لإقرار الذمة المالية
+  const DOCS_DEF = {
+    dg_title: "المدير العام", dg_name: "محمد منسى", head_title: "رئيس الإدارة المركزية", head_name: "عبد الله الرصاص",
+    sec_title: "أمين جامعة العاصمة", sec_name: "لواء / محمد عبد الحفيظ أبو شقة", form_rev: "0/02", form_date: "2026/10/13",
+    disclaimer: "ولا تعتبر هذه الإفادة موافقة من الجامعة على التعاقد للندب أو النقل أو الإعارة إلا بعد استيفاء الموافقات القانونية اللازمة لذلك، دون أدنى مسئولية على جامعة العاصمة.",
+    closing: "وتفضلوا بقبول وافر الاحترام،،،", dept1: "الإدارة العامة لعمليات الموارد البشرية", dept2: "إدارة وثائق الخدمة",
+    chips: "الهيئة العامة للتأمين الصحي\nمكتب توثيق وزارة الخارجية\nالسفارة / القنصلية\nالبنك\nالجهة التي يهمها الأمر",
+  };
+  const DOCS_LABEL = { dg_title: "لقب المدير العام", dg_name: "اسم المدير العام", head_title: "لقب رئيس الإدارة المركزية", head_name: "اسم رئيس الإدارة المركزية",
+    sec_title: "لقب أمين الجامعة", sec_name: "اسم أمين الجامعة", form_rev: "رقم إصدار النموذج", form_date: "تاريخ إصدار النموذج", disclaimer: "عبارة إخلاء المسئولية في الإفادة",
+    closing: "عبارة الختام", dept1: "السطر الأول تحت اسم الجامعة", dept2: "السطر الثاني تحت اسم الجامعة", chips: "جهات جاهزة «موجهة إلى» (سطر لكل جهة)" };
+  const docSet = (k) => SETTINGS["docs." + k] ?? DOCS_DEF[k];
+  const AR_D = "٠١٢٣٤٥٦٧٨٩";
+  const toAr = (s) => String(s ?? "").replace(/\d/g, (d) => AR_D[d]);
+  // التاريخ: أرقام عربية، السنة على الشمال، بدون أصفار (١٩٩٥/١١/٢)
+  const arD = (v) => { const d = typeof v === "string" ? D(v) : v; return d ? `<bdi dir="ltr">${toAr(`${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`)}</bdi>` : ""; };
+  const BLK = "……………";
+
+  const AF_CSS = `.afp{box-sizing:border-box;width:210mm;min-height:290mm;margin:10px auto;background:#fff;color:#111;position:relative;
+      font-family:"Traditional Arabic","Simplified Arabic","Sakkal Majalla",Tahoma,Arial,serif;padding:14mm 20mm 12mm;direction:rtl;border:2.2pt double #12365a;box-shadow:0 1px 8px #0003}
+    .afp .hdt{width:100%;border-collapse:collapse;border-bottom:1.6pt solid #12365a}.afp .hdt td{border:0;vertical-align:middle;padding-bottom:3mm}
+    .afp .org{text-align:center;line-height:1.75;color:#12365a}.afp .org b{display:block;font-size:17pt}.afp .org span{display:block;font-size:13.5pt;font-weight:bold}
+    .afp .ttl{text-align:center;margin:8mm 0 0;font-size:29pt;font-weight:bold;color:#12365a;line-height:1.2}
+    .afp .orn{text-align:center;color:#12365a;font-size:12pt;letter-spacing:4px}
+    .afp .to{margin:5mm auto 0;text-align:center;font-size:16pt;font-weight:bold;border:1pt solid #12365a;background:#f3f6fb;padding:1.6mm 8mm;border-radius:3mm;max-width:132mm;line-height:1.6}
+    .afp .to small{font-size:13pt;color:#44546a}
+    .afp .bd{margin-top:8mm;font-size:16.5pt;line-height:2.05;text-align:justify}.afp .bd p{margin:0 0 3.5mm}
+    .afp .v{font-weight:bold;text-decoration:underline;text-underline-offset:6px;text-decoration-color:#12365a}
+    .afp .dis{font-size:14.5pt;line-height:1.9;color:#222}.afp .cl{text-align:center;font-weight:bold;font-size:16.5pt;margin:5mm 0 22mm}
+    .afp .sgt{width:100%;text-align:center;font-weight:bold;font-size:15pt;border-collapse:collapse}.afp .sgt td{border:0;vertical-align:top;line-height:1.9;padding-bottom:16mm}
+    .afp .ft{width:100%;border-top:1pt solid #12365a;font-size:10.5pt;color:#333;margin-top:6mm}.afp .ft td{border:0;padding-top:2mm}
+    @media print{@page{size:A4;margin:0}.afp{margin:0;box-shadow:none;width:210mm;min-height:296mm;page-break-after:always}}`;
+  const ST_CSS = `.stm{background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;font-size:12px;max-width:190mm;margin:10px auto;padding:14mm;box-shadow:0 1px 8px #0003}
+    .stm .ttl{text-align:center;font-size:16px;font-weight:bold;line-height:1.9}.stm .photo{width:92px;height:110px;border:2px solid #222;text-align:center;color:#888;font-size:11px;vertical-align:middle}
+    .stm .meta{font-size:10px;margin:6px 0 12px;width:100%}.stm .intro{font-weight:bold;text-decoration:underline;text-align:center;margin:12px 0 8px;font-size:13px}
+    .stm .stitle{text-align:center;font-weight:bold;text-decoration:underline;font-size:13px;margin:12px 0 5px}
+    table.st{width:100%;border-collapse:collapse}table.st th,table.st td{border:1px solid #111;padding:3px 6px;text-align:right;font-size:11.5px;vertical-align:top}
+    table.st th{font-weight:bold;white-space:nowrap;background:#f2f4f7}table.kv th{width:17%}table.st td.c{text-align:center}
+    .stm .small{font-size:11px;margin-top:4px}.stm .sig{width:100%;margin-top:34px;font-weight:bold;text-align:center}.stm .sig td{border:0;padding-top:30px}
+    @media print{@page{size:A4;margin:10mm}.stm{box-shadow:none;margin:0;padding:0;max-width:none}}`;
+
+  // ---------- بيانات الموظف لكل الوثائق
+  async function docData(id) {
+    const [{ data: e }, lv, sc, pn, pr, tm] = await Promise.all([
+      sb.from("employees").select("*").eq("id", id).maybeSingle(),
+      sb.from("leaves").select("*").eq("employee_id", id).eq("archived", false).order("start_date"),
+      sb.from("secondments").select("*").eq("employee_id", id).eq("archived", false).order("start_date"),
+      sb.from("penalties").select("*").eq("employee_id", id).eq("archived", false).order("decision_date"),
+      sb.from("promotions").select("*").eq("employee_id", id).eq("archived", false).order("effective_date"),
+      sb.from("terminations").select("*").eq("employee_id", id).eq("archived", false).order("termination_date")]);
+    if (!e) return null;
+    const nid = e.national_id || "", nidFem = /^[23]\d{13}$/.test(nid) ? +nid[12] % 2 === 0 : null;
+    const g = norm(e.gender || ""), fem0 = /^ان/.test(g) ? true : /^ذكر/.test(g) ? false : null;
+    const warns = [];
+    if (fem0 === null) warns.push(nidFem === null ? "النوع غير مسجل: اختار «السيد/السيدة» بنفسك." : "النوع غير مسجل، فاتاخد من الرقم القومي.");
+    else if (nidFem !== null && nidFem !== fem0) warns.push("النوع المسجل مختلف عن الرقم القومي، فراجع صيغة السيد/السيدة.");
+    const lvl = parseLevel(e.job_level);
+    const job = e.job_title ? (lvl.i >= 0 && !/(اول|ثاني|ثالث|رابع|خامس|سادس|ممتاز|كبير)/.test(norm(e.job_title)) ? `${e.job_title} (${NUM_RANK[lvl.i]})` : e.job_title) : "";
+    if (!e.appointment_date) warns.push("تاريخ التعيين مش متسجل: اكتبه في خانة تاريخ التعيين.");
+    if (!job) warns.push("المسمى الوظيفي مش متسجل.");
+    if (!e.work_entity) warns.push("جهة العمل مش متسجلة.");
+    const term = (tm.data || []).slice(-1)[0];
+    if (term || e.service_status === "منتهية خدمته") warns.push(`الموظف منتهية خدمته${term ? ` (${term.termination_type || ""} بتاريخ ${dm(term.termination_date)})` : ""}: عبارة «وما زال يعمل» غلط هنا.`);
+    const t = today(), active = [...(lv.data || []), ...(sc.data || [])].find((r) => r.start_date && r.start_date <= t && (!r.end_date || r.end_date >= t));
+    if (active) warns.push(`الموظف حاليًا في «${active.leave_type || active.secondment_type}» من ${dm(active.start_date)} إلى ${dm(active.end_date) || "—"}: اتأكد من صيغة العمل بالجامعة.`);
+    return { e, fem: fem0 ?? nidFem ?? false, job, warns, term, leaves: lv.data || [], secs: sc.data || [], pens: pn.data || [], proms: pr.data || [], terms: tm.data || [] };
+  }
+
+  // ---------- الإفادة (نفس صياغة السيستم القديم)
+  function afadaHtml(d, a) {
+    const f = a.gender ? a.gender === "f" : d.fem, P = (m, w) => (f ? w : m);
+    const v = (s) => s ? `<span class="v">${esc(s)}</span>` : `<span class="v">&nbsp;${BLK}&nbsp;</span>`;
+    const dv = (s) => s ? `<span class="v">${arD(s)}</span>` : `<span class="v">&nbsp;${BLK}&nbsp;</span>`;
+    const hire = a.hire || d.e.appointment_date, job = a.job || d.job, wp = a.workplace || d.e.work_entity || "";
+    let p1 = `تفيد جامعة العاصمة بأن ${P("السيد", "السيدة")}/ ${v(d.e.full_name)} قد تم ${P("تعيينه", "تعيينها")} بتاريخ ${dv(hire)} ${P("يعمل", "تعمل")} بوظيفة ${v(job)}${wp ? " ب" + v(wp) : ""}`;
+    if (a.until) p1 += " حتى " + dv(a.until);
+    if (a.still) p1 += `، وما ${P("زال", "زالت")} ${P("يعمل", "تعمل")} بالجامعة حتى تاريخه`;
+    else if (d.term) p1 += `، وقد انتهت ${P("خدمته", "خدمتها")} بالجامعة`;
+    p1 += " .";
+    const p2 = `وقد تم استخراج هذه الإفادة بناءً على ${P("طلبه", "طلبها")} وذلك لتقديمها إلى ${a.to ? v(a.to) : '<span class="v">من يهمه الأمر</span>'} .`;
+    const sg = (t, n) => `<td>${esc(t)}<br><br>( ${esc(n)} )</td>`;
+    const signs = { dg_head: sg(docSet("dg_title"), docSet("dg_name")) + sg(docSet("head_title"), docSet("head_name")),
+      sec: `<td>التوقيع /<br><br>${esc(docSet("sec_name"))}<br>${esc(docSet("sec_title"))}</td>`, head: sg(docSet("head_title"), docSet("head_name")), dg: sg(docSet("dg_title"), docSet("dg_name")) }[a.sign || "dg_head"];
+    return `<style>${AF_CSS}</style><div class="afp">
+      <table class="hdt"><tr><td style="width:32mm"><img src="${LOGO()}" style="height:24mm"></td><td class="org"><b>جامعة العاصمة</b><span>${esc(docSet("dept1"))}</span><span>${esc(docSet("dept2"))}</span></td><td style="width:32mm"></td></tr></table>
+      <div class="ttl">إفــــــــــــادة</div><div class="orn">◆</div>
+      ${a.top ? `<div class="to"><small>موجهة إلى</small><br>${a.to ? esc(a.to) : BLK}</div>` : ""}
+      <div class="bd"><p>${p1}</p><p>${p2}</p><p class="dis">${esc(docSet("disclaimer"))}</p></div>
+      <div class="cl">${esc(docSet("closing"))}</div>
+      <table class="sgt"><tr>${signs}</tr></table>
+      <table class="ft"><tr><td>رقم الإصدار / التعديل : ${toAr(docSet("form_rev"))}</td><td style="text-align:center">تاريخ الإصدار : <bdi dir="ltr">${toAr(docSet("form_date"))}</bdi></td><td style="text-align:left">صفحة ١ من ١</td></tr></table></div>`;
+  }
+
+  // ---------- بيان الحالة (نفس تخطيط النموذج القديم)
+  function statusHtml(d, a) {
+    const e = d.e, L = e.legacy || {}, X = (v) => (v === null || v === undefined || v === "" ? "-" : esc(v));
+    const tbl = (head, rows, empty = "لا يوجد") => `<table class="st"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>
+      ${rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${c === "" || c == null ? "-" : c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="c">${empty}</td></tr>`}</tbody></table>`;
+    const kv = (rows) => `<table class="st kv"><tbody>${rows.map((r) => r.length === 2 ? `<tr><th>${r[0]}</th><td colspan="3">${r[1] || "-"}</td></tr>`
+      : `<tr><th>${r[0]}</th><td>${r[1] || "-"}</td><th>${r[2]}</th><td>${r[3] || "-"}</td></tr>`).join("")}</tbody></table>`;
+    const old = (k, lbl) => L[k] ? `<div class="small"><b>${lbl || "كما بملف البيانات"}:</b><br>${String(L[k]).split("\n").filter(Boolean).map(esc).join("<br>")}</div>` : "";
+    const sec = (t, b) => `<div class="stitle">${t}</div>${b}`;
+    const b = D(e.birth_date), retire = b ? arD(addY(b, 60)) : "";
+    return `<style>${ST_CSS}</style><div class="stm">
+      <table style="width:100%"><tr><td style="width:120px"><img src="${LOGO()}" style="height:100px"></td><td class="ttl">بيان حالة<br>${esc(e.full_name)}${a.purpose ? `<br><span style="font-size:13px">مقدم إلى: ${esc(a.purpose)}</span>` : ""}</td><td class="photo" style="width:92px">صورة</td></tr></table>
+      <table class="meta"><tr><td>مستخرج البيان: ${esc(state.profile.display_name)}</td><td style="text-align:left">نظام عمليات الموارد البشرية — في ${arD(today())}</td></tr></table>
+      <div class="intro">بالاطلاع على ملف ${esc(e.full_name)} في ${arD(today())} وجدت البيانات التالية:</div>
+      ${tbl(["الاسم", "الرقم القومي", "تاريخ الميلاد", "محل الميلاد"], [[X(e.full_name), toAr(e.national_id || "-"), arD(e.birth_date), X(e.birth_place)]])}
+      ${sec("البيانات الأساسية", kv([["الرقم التأميني", X(e.insurance_no), "رقم الملف", X(e.file_no)], ["العنوان", X(e.address)],
+        ["الحالة الاجتماعية", X(e.marital_status), "الموقف من التجنيد", "-"], ["تاريخ التعيين", arD(e.appointment_date), "الحالة الوظيفية", X(e.employment_status)],
+        ["سبب الإنهاء", X(d.term && d.term.termination_type), "تاريخ الإنهاء", d.term ? arD(d.term.termination_date) : "-"],
+        ["المجموعة الوظيفية", X(e.job_group), "المجموعة النوعية", X(e.job_type_group)], ["الجهة التي يعمل بها", X(e.work_entity), "الإدارة / القسم", X(e.department)],
+        ["الكادر", X(e.cadre), "نوع التعيين", X(e.funding)], ["المسمى الوظيفي", X(e.job_title), "الدرجة المالية", X(e.job_level)],
+        ["تاريخ شغلها", arD(e.grade_date), "تاريخ الإحالة على المعاش", retire]]) + old("hire_text", "بيانات التعيين كما بالملف"))}
+      ${sec("جهات العمل", tbl(["جهة العمل", "من", "إلى"], e.work_entity ? [[X(e.work_entity), arD(e.appointment_date), d.term ? arD(d.term.termination_date) : "حتى الآن"]] : []))}
+      ${sec("بيانات الانتدابات والإعارات", tbl(["النوع", "الجهة", "من", "إلى", "القرار"], d.secs.map((r) => [X(r.secondment_type), X(r.destination_entity || r.source_entity), arD(r.start_date), arD(r.end_date), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا يوجد انتدابات") + old("secondments_text"))}
+      ${sec("الدرجات الوظيفية", tbl(["المجموعة الوظيفية", "المسمى الوظيفي", "الدرجة المالية", "تاريخ التسكين بالدرجة"],
+        [[X(e.job_group), X(e.job_title), X(e.job_level), arD(e.grade_date)], ...d.proms.slice().reverse().map((p) => [X(e.job_group), "", X(p.to_level), arD(p.effective_date)])]) + old("grade_hist", "التدرج الوظيفي كما بالملف") + old("superv_text", "الوظائف الإشرافية"))}
+      ${sec("المؤهلات", tbl(["المؤهل", "العام"], e.qualification ? [[X(e.qualification), toAr(e.qualification_year || "-")]] : [], "لا توجد مؤهلات مسجلة") + old("qual_text") + old("courses_text", "الدورات التدريبية"))}
+      ${sec("الجزاءات", tbl(["نوع الجزاء", "تاريخ الجزاء", "السبب", "تاريخ المحو أو سحب الجزاء"], d.pens.map((p) => [X(p.penalty_type + (p.deduction_days ? ` ${p.deduction_days} يوم` : "")), arD(p.penalty_date || p.decision_date), X(p.reason), p.erasure_date ? arD(p.erasure_date) : (p.status === "ممحو" ? "ممحو" : "-")]), "لا توجد جزاءات") + old("penalties_text"))}
+      ${sec("تقارير الكفاية", tbl(["السنة", "التقدير"], [], "لا توجد تقارير كفاية مسجلة بالنظام") + old("eff_text", ""))}
+      ${sec("الإجازات", tbl(["نوع الإجازة", "بداية الإجازة", "نهاية الإجازة", "جهة الإجازة", "القرار"], d.leaves.map((r) => [X(r.leave_type), arD(r.start_date), arD(r.end_date), X([r.direction, r.destination_country].filter(Boolean).join(" — ")), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا توجد إجازات خاصة") + old("leaves_text"))}
+      ${sec("العلاوات التشجيعية", tbl(["العلاوة التشجيعية", "تاريخ العلاوة"], [], "لا توجد علاوات تشجيعية مسجلة") + old("incentives_text", "كما بالملف"))}
+      <table class="sig"><tr><td>المختص</td><td>المراجع</td><td>${esc(docSet("dg_title"))}<br><br>( ${esc(docSet("dg_name"))} )</td></tr></table></div>`;
+  }
+
+  // ---------- بيان حالة وظيفية (للعلاقات الثقافية / لإقرار الذمة المالية)
+  function shortStatusHtml(d, a, kind) {
+    const e = d.e, f = a.gender ? a.gender === "f" : d.fem, X = (v) => (v ? esc(v) : BLK);
+    const cultural = kind === "cultural";
+    const title = cultural ? "بيان حالة وظيفية" : "بيان الحالة الوظيفية لإقرار الذمة المالية";
+    const to = cultural ? (a.to || "الإدارة العامة للعلاقات الثقافية") : (a.to || "جهاز الكسب غير المشروع");
+    const rows = [["الاسم", X(e.full_name)], ["الرقم القومي", toAr(e.national_id || "") || BLK], ["تاريخ الميلاد", arD(e.birth_date) || BLK], ["محل الميلاد", X(e.birth_place)],
+      ["المؤهل", X([e.qualification, e.qualification_year && toAr(e.qualification_year)].filter(Boolean).join(" — "))], ["تاريخ التعيين", arD(e.appointment_date) || BLK],
+      ["الوظيفة الحالية", X(d.job)], ["الدرجة / المستوى", X(e.job_level)], ["تاريخ شغلها", arD(e.grade_date) || BLK], ["المجموعة النوعية", X(e.job_type_group)], ["جهة العمل", X(e.work_entity)]];
+    if (cultural) {
+      const ls = [...d.leaves.map((r) => `${r.leave_type || "إجازة"} من ${arD(r.start_date)} إلى ${arD(r.end_date) || BLK}${r.destination_country ? " — " + esc(r.destination_country) : ""}`),
+        ...d.secs.map((r) => `${r.secondment_type || "ندب"} إلى ${esc(r.destination_entity || "")} من ${arD(r.start_date)} إلى ${arD(r.end_date) || BLK}`)];
+      rows.push(["الإجازات والإعارات والانتدابات السابقة", ls.length ? ls.join("<br>") : "لا يوجد"]);
+      rows.push(["الجزاءات السارية", d.pens.filter((p) => p.status === "ساري").map((p) => `${esc(p.penalty_type)} ${p.deduction_days ? toAr(p.deduction_days) + " يوم" : ""} — ${arD(p.decision_date)}`).join("<br>") || "لا يوجد"]);
+      rows.push(["الحالة الوظيفية", d.term ? `منتهية ${f ? "خدمتها" : "خدمته"}` : `${f ? "تعمل" : "يعمل"} بالجامعة حتى تاريخه`]);
+      rows.push(["الغرض", X(a.purpose)]);
+    } else {
+      rows.push(["العنوان", X(e.address)], ["الحالة الاجتماعية", X(e.marital_status)], ["سبب تقديم الإقرار", X(a.purpose)],
+        ["الأجر الوظيفي / الأساسي الشهري", BLK], ["الأجر المكمل / المتغير الشهري", BLK], ["إجمالي الدخل السنوي من الوظيفة", BLK],
+        ["الحالة الوظيفية", d.term ? `منتهية ${f ? "خدمتها" : "خدمته"} (${esc(d.term.termination_type || "")}) بتاريخ ${arD(d.term.termination_date)}` : `${f ? "تعمل" : "يعمل"} بالجامعة حتى تاريخه`]);
+    }
+    const sg = (t, n) => `<td>${esc(t)}<br><br>( ${esc(n)} )</td>`;
+    return `<style>${ST_CSS}</style><div class="stm" style="font-family:'Traditional Arabic','Simplified Arabic',Tahoma;font-size:15px">
+      <table style="width:100%;border-bottom:1.5pt solid #12365a"><tr><td style="width:110px"><img src="${LOGO()}" style="height:90px"></td>
+        <td style="text-align:center;font-weight:bold;line-height:1.8;color:#12365a"><span style="font-size:18px">جامعة العاصمة</span><br>${esc(docSet("dept1"))}<br>${esc(docSet("dept2"))}</td><td style="width:110px;text-align:left;font-size:12px">التاريخ: ${arD(today())}</td></tr></table>
+      <div class="ttl" style="font-size:22px;margin-top:14px">${title}</div>
+      <p style="text-align:center;font-weight:bold;font-size:16px">مقدم إلى: ${esc(to)}</p>
+      <p style="font-size:15px">تشهد الإدارة العامة لعمليات الموارد البشرية بجامعة العاصمة بأن بيانات ${f ? "السيدة" : "السيد"}/ <b>${esc(e.full_name)}</b> طبقًا لما هو ثابت بملف ${f ? "خدمتها" : "خدمته"} كالآتي:-</p>
+      <table class="st kv" style="font-size:14px">${rows.map(([l, v]) => `<tr><th style="font-size:14px;width:32%">${l}</th><td style="font-size:14px">${v}</td></tr>`).join("")}</table>
+      <p style="font-size:14px;margin-top:10px">وقد أُعطي هذا البيان بناءً على ${f ? "طلبها" : "طلبه"} لتقديمه إلى ${esc(to)} دون أدنى مسئولية على الجامعة.</p>
+      <table class="sig" style="font-size:15px"><tr><td>المختص</td>${sg(docSet("dg_title"), docSet("dg_name"))}${sg(docSet("head_title"), docSet("head_name"))}</tr></table></div>`;
+  }
+
+  // ---------- الشاشة
+  const D_TABS = [["afada", "إفادة"], ["status", "بيان حالة"], ["cultural", "بيان للعلاقات الثقافية"], ["disclosure", "بيان لإقرار الذمة المالية"], ["log", "السجل"], ["settings", "الإعدادات"]];
+  const D_NAMES = { afada: "إفادة", status: "بيان حالة", cultural: "بيان حالة وظيفية للعلاقات الثقافية", disclosure: "بيان الحالة الوظيفية لإقرار الذمة المالية" };
+  async function pageDocs(params) {
+    if (!can("service_docs")) { location.hash = "#/home"; return; }
+    document.title = "وثائق الخدمة — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "afada", eid = params.get("e") || "";
+    const link = (t) => `#/docs?t=${t}${eid ? "&e=" + eid : ""}`;
+    shell("#/docs", `<div class="card"><h2>وثائق الخدمة: الإفادات وبيانات الحالة</h2>
+      <div class="tabs no-print">${D_TABS.filter(([t]) => t !== "settings" || has("service_docs")).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${link(t)}">${l}</a>`).join("")}</div>
+      <div id="dBox"></div></div>`);
+    const box = $("#dBox");
+    if (tab === "settings") return docsSettings(box);
+    if (tab === "log") return docsLog(box);
+    // اختيار الموظف
+    box.innerHTML = `<div style="display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:16px;align-items:start" class="docgrid">
+      <div class="card no-print" style="padding:14px"><label style="display:block;font-weight:bold">الموظف (الاسم أو الرقم القومي)<input id="dq" autocomplete="off" style="width:100%"></label>
+        <select id="ds" size="6" style="display:none;width:100%"></select><div id="dForm"></div></div>
+      <div><div id="dWarn"></div><div id="dPrev" style="background:#d9dee6;border-radius:10px;padding:8px;overflow:auto"><div class="empty">اختار الموظف عشان تظهر المعاينة.</div></div></div></div>`;
+    let timer; const qi = $("#dq"), sel = $("#ds");
+    qi.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const q = toEn(qi.value).trim(); if (q.length < 2) { sel.style.display = "none"; return; }
+        let qb = sb.from("employees").select("id,full_name,national_id,work_entity").eq("archived", false).limit(14);
+        qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a2, w) => a2.ilike("full_name_norm", `%${w}%`), qb);
+        const { data } = await qb; sel._d = data || [];
+        sel.innerHTML = sel._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join("");
+        sel.style.display = sel._d.length ? "" : "none";
+      }, 300);
+    });
+    sel.addEventListener("change", () => { location.hash = `#/docs?t=${tab}&e=${sel._d[+sel.value].id}`; });
+    if (!eid) return;
+    const d = await docData(eid);
+    if (!d) { $("#dPrev").innerHTML = `<div class="msg err">الموظف غير موجود.</div>`; return; }
+    qi.value = `${d.e.full_name} — ${d.e.national_id || ""}`;
+    const chips = docSet("chips").split("\n").map((x) => x.trim()).filter(Boolean);
+    const isAf = tab === "afada", isSt = tab === "status";
+    $("#dForm").innerHTML = `<form id="df" style="margin-top:10px">
+      ${isSt ? `<label style="display:block">مقدم إلى / الغرض (اختياري)<input name="purpose" style="width:100%"></label>` : `
+      <label style="display:block;font-weight:bold">${isAf ? "موجهة إلى (تظهر فوق الصفحة وفي النص)" : "مقدم إلى"}<input name="to" list="dChips" style="width:100%" placeholder="${tab === "cultural" ? "الإدارة العامة للعلاقات الثقافية" : tab === "disclosure" ? "جهاز الكسب غير المشروع" : ""}"></label>
+      <datalist id="dChips">${chips.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
+      ${isAf ? `<div>${chips.map((c) => `<span class="badge" style="cursor:pointer" data-chip="${esc(c)}">${esc(c)}</span>`).join("")}</div>
+        <label style="display:block"><input type="checkbox" name="top" checked> إظهار سطر «موجهة إلى» أعلى الإفادة</label>
+        <label style="display:block"><input type="checkbox" name="still" ${d.term ? "" : "checked"}> إضافة «وما زال يعمل بالجامعة حتى تاريخه»</label>
+        <label style="display:block">التوقيع<select name="sign" style="width:100%"><option value="dg_head">المدير العام + رئيس الإدارة المركزية</option><option value="sec">أمين الجامعة</option><option value="head">رئيس الإدارة المركزية فقط</option><option value="dg">المدير العام فقط</option></select></label>`
+        : `<label style="display:block">${tab === "disclosure" ? "سبب تقديم الإقرار" : "الغرض"}<input name="purpose" list="dPur" style="width:100%"></label>
+        ${tab === "disclosure" ? `<datalist id="dPur"><option value="إقرار دوري"><option value="التعيين"><option value="الترقية لوظيفة أعلى"><option value="ترك الخدمة"></datalist>` : ""}`}`}
+      <details style="margin-top:8px"><summary>تعديل البيانات (سيبها فاضية للتعبئة التلقائية)</summary>
+        <label style="display:block">السيد / السيدة<select name="gender" style="width:100%"><option value="">تلقائي</option><option value="m">السيد</option><option value="f">السيدة</option></select></label>
+        ${isAf ? `<label style="display:block">تاريخ التعيين<input type="date" name="hire" style="width:100%"></label><label style="display:block">الوظيفة<input name="job" style="width:100%" placeholder="${esc(d.job)}"></label>
+        <label style="display:block">جهة العمل<input name="workplace" style="width:100%" placeholder="${esc(d.e.work_entity || "")}"></label><label style="display:block">حتى تاريخ (اختياري)<input type="date" name="until" style="width:100%"></label>` : ""}
+      </details>
+      <div style="margin-top:12px"><button class="btn gold" type="button" id="dPrint">طباعة / PDF / Word</button></div></form>`;
+    const form = $("#df");
+    const args = () => { const o = {}; [...form.elements].forEach((el) => { if (!el.name) return; o[el.name] = el.type === "checkbox" ? el.checked : el.value.trim(); }); return o; };
+    const html = () => { const a = args(); return isAf ? afadaHtml(d, a) : isSt ? statusHtml(d, a) : shortStatusHtml(d, a, tab); };
+    const refresh = () => { $("#dPrev").innerHTML = html(); };
+    $("#dWarn").innerHTML = d.warns.map((w) => `<div class="msg" style="background:#fff7e6;border:1px solid #f0c36d;color:#7a4b00;margin-bottom:6px">⚠ ${esc(w)}</div>`).join("");
+    form.addEventListener("input", refresh); form.addEventListener("change", refresh);
+    form.querySelectorAll("[data-chip]").forEach((c) => c.addEventListener("click", () => { form.to.value = c.dataset.chip; refresh(); }));
+    $("#dPrint").addEventListener("click", async () => {
+      const a = args(), w = openDoc(D_NAMES[tab]);
+      fillDoc(w, `${D_NAMES[tab]} - ${d.e.full_name}`, [html()]);
+      if (has("service_docs")) await sb.from("service_docs_log").insert({ employee_id: d.e.id, doc_type: D_NAMES[tab], addressed_to: a.to || a.purpose || null, params: Object.assign({ tab }, a) });
+    });
+    refresh();
+  }
+
+  async function docsLog(box) {
+    const { data, error } = await sb.from("service_docs_log").select("*, employees(full_name,national_id,work_entity)").order("created_at", { ascending: false }).limit(200);
+    await staff();
+    if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    box.innerHTML = `<div class="no-print" style="margin-bottom:8px"><button class="btn light" id="lgCsv">Excel</button></div>${data.length ? `<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الموظف</th><th>الوثيقة</th><th>موجهة إلى / الغرض</th><th>بواسطة</th><th></th></tr></thead><tbody>
+      ${data.map((r) => `<tr><td>${new Date(r.created_at).toLocaleString("ar-EG")}</td><td>${esc(r.employees ? r.employees.full_name : "")}<div class="hint">${esc(r.employees ? r.employees.national_id || "" : "")}</div></td>
+        <td>${esc(r.doc_type)}</td><td>${esc(r.addressed_to || "")}</td><td>${esc(staffName(r.created_by))}</td><td><a class="btn light" href="#/docs?t=${esc((r.params || {}).tab || "afada")}&e=${r.employee_id}">فتح تاني</a></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">لسه مفيش وثائق اتطبعت.</div>`}`;
+    $("#lgCsv").onclick = () => downloadCsv("سجل وثائق الخدمة", ["التاريخ", "الموظف", "الرقم القومي", "الوثيقة", "موجهة إلى", "بواسطة"],
+      data.map((r) => [new Date(r.created_at).toLocaleString("ar-EG"), r.employees ? r.employees.full_name : "", r.employees ? r.employees.national_id : "", r.doc_type, r.addressed_to || "", staffName(r.created_by)]));
+  }
+
+  function docsSettings(box) {
+    box.innerHTML = `<p class="hint">الإعدادات دي مشتركة لكل الأجهزة، وبتتطبق على الإفادات وبيانات الحالة.</p><form id="dsf" class="filters" style="grid-template-columns:1fr 1fr">
+      ${Object.keys(DOCS_DEF).map((k) => `<label ${["disclaimer", "chips"].includes(k) ? 'style="grid-column:1/-1"' : ""}>${DOCS_LABEL[k]}${["disclaimer", "chips"].includes(k) ? `<textarea name="${k}" rows="${k === "chips" ? 5 : 3}">${esc(docSet(k))}</textarea>` : `<input name="${k}" value="${esc(docSet(k))}">`}</label>`).join("")}
+      <div style="grid-column:1/-1"><button class="btn">حفظ</button> <span id="dsm"></span></div></form>`;
+    $("#dsf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const rows = Object.keys(DOCS_DEF).map((k) => ({ key: "docs." + k, value: e.target[k].value.trim() || DOCS_DEF[k] }));
+      const { error } = await sb.from("app_settings").upsert(rows);
+      if (error) { $("#dsm").textContent = "تعذّر: " + error.message; return; }
+      rows.forEach((r) => { SETTINGS[r.key] = r.value; }); $("#dsm").textContent = "تم الحفظ ✓";
+    });
+  }
+
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
     if (!m || !m.show()) { location.hash = "#/home"; return; }
@@ -1770,6 +2030,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/admin/audit") return pageAdminAudit(params);
     if (path === "#/sadir") return pageSadir(params);
     if (path === "#/inbox") return pageInbox();
+    if (path === "#/docs") return pageDocs(params);
     const tm = path.match(/^#\/topic\/(\d+)$/);
     if (tm) return pageTopic(tm[1]);
     const rk = path.replace("#/", "");
