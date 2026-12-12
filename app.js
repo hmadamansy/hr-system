@@ -29,7 +29,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const app = document.getElementById("app");
 
   // ---------------------------------------------------------------- أدوات
-  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = (v) => String(v ?? "").replace(/_x000D_/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const AR = "٠١٢٣٤٥٦٧٨٩";
   const toEn = (s) => String(s ?? "").replace(/[٠-٩]/g, (d) => AR.indexOf(d));
   const norm = (s) => String(s ?? "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
@@ -117,6 +117,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (error || !prof) { await sb.auth.signOut(); return renderLogin("هذا الحساب غير مفعّل في السيستم. تواصل مع مدير النظام.", true); }
     if (!prof.active) { await sb.auth.signOut(); return renderLogin("هذا الحساب موقوف. تواصل مع مدير النظام.", true); }
     state.profile = prof;
+    sb.from("login_log").insert({ user_id: prof.id, device: navigator.userAgent.slice(0, 200) }).then(() => {});
     await loadSettings().catch(() => {});
     resetIdle();
     route();
@@ -126,6 +127,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const MENU = [
     { href: "#/home", label: "الرئيسية", show: () => true },
     { href: "#/employees", label: "دليل العاملين", show: () => true },
+    { href: "#/employee/new", label: "+ إضافة موظف", show: () => isAdmin() },
+    { href: "#/dash", label: "لوحة الإحصائيات", show: () => true },
+    { href: "#/dq", label: "جودة البيانات", show: () => can("admin") },
+    { href: "#/monthly", label: "التقرير الشهري", show: () => can("admin") },
+    { href: "#/cards", label: "الكارنيهات", show: () => isAdmin() },
     { href: "#/leaves", label: "الإجازات", show: () => can("leaves") },
     { href: "#/secondments", label: "الندب", show: () => can("secondments") },
     { href: "#/penalties", label: "الجزاءات", show: () => can("penalties") },
@@ -150,13 +156,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <nav class="topbar">
         ${MENU.filter((m) => m.show()).map((m) => `<a class="nav ${m.href === active ? "on" : ""} ${m.soon ? "soon" : ""}" href="${m.href}">${m.label}</a>`).join("")}
         <span class="spacer"></span>
+        <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 23</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
     inboxBadge(); msgBadge().catch(() => {});
+    $("#gsf").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#gsq").value.trim(); if (v) location.hash = "#/search?q=" + encodeURIComponent(v); });
     return $("#main");
   }
 
@@ -189,6 +197,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="quickSearch"><input id="qs" placeholder="ابحث عن موظف بالاسم أو الرقم القومي أو الكود…"><button class="btn gold">بحث</button></form>
       </div>
       <div id="homeAlert"></div>
+      <details class="card no-print" id="tourBox" style="padding:10px 16px"><summary style="cursor:pointer;font-weight:bold;color:var(--navy)">🎬 فيديو شرح النظام (اضغط للعرض)</summary>
+        <video controls preload="none" style="width:100%;max-width:960px;margin-top:10px;border-radius:10px" src="tour.mp4?v=1" onerror="document.getElementById('tourBox').style.display='none'"></video></details>
       <div class="stats" id="stats"><div class="stat"><span>جاري حساب الإحصائيات…</span></div></div>
       <div class="tiles" id="tiles"></div>`);
     $("#quickSearch").addEventListener("submit", (e) => { e.preventDefault(); location.hash = "#/employees?q=" + encodeURIComponent($("#qs").value.trim()); });
@@ -213,7 +223,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/msgs" ? "رسائل وطلبات داخلية بين الأفراد والأقسام" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/msgs" ? "رسائل وطلبات داخلية بين الأفراد والأقسام" : m.href === "#/employee/new" ? "تسجيل موظف جديد في قاعدة البيانات" : m.href === "#/monthly" ? "ملخص أرقام أي شهر وطباعته" : m.href === "#/cards" ? "طباعة كارنيه لموظف أو لجهة عمل كاملة" : m.href === "#/dash" ? "رسوم بيانية ملونة للعاملين والمعاش والتعيينات والتحركات" : m.href === "#/dq" ? "كشف المشاكل في البيانات وتصليحها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -231,7 +241,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const q0 = params.get("q") || "", ent0 = params.get("entity") || "", st0 = params.get("status") || "", pg = Math.max(0, +params.get("p") || 0);
     const main = shell("#/employees", `
       <div class="card">
-        <h2>دليل العاملين</h2>
+        <div class="emp-head"><h2>دليل العاملين</h2>${isAdmin() ? `<a class="btn gold no-print" href="#/employee/new">+ إضافة موظف جديد</a>` : ""}</div>
         <form class="filters" id="f">
           <label>بحث<input id="q" value="${esc(q0)}" placeholder="الاسم أو جزء منه، الرقم القومي، أو الكود"></label>
           <label>جهة العمل<select id="ent"><option value="">الكل</option></select></label>
@@ -355,7 +365,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             <span class="badge ${e.service_status === "بالخدمة" ? "ok" : "bad"}">${esc(e.service_status)}</span>
             ${e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}</div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> <a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -391,6 +401,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           <td class="no-print"><button class="btn light" data-file="${esc(d.decisions.file_path)}">فتح</button></td></tr>`).join("")}</tbody></table></div>`
         : `<div class="empty">لا توجد قرارات مرفوعة لهذا الموظف بعد.</div>`}</div>`;
     $("#sections").innerHTML = html;
+    if (can("admin")) sb.from("salary_entries").select("eff_date,value,supplement,kind").eq("employee_id", id).not("value", "is", null).order("eff_date", { ascending: false }).order("id", { ascending: false }).limit(1)
+      .then(({ data }) => { const w = data && data[0], el = $("#sections"); if (el) el.insertAdjacentHTML("afterbegin", `<div class="card"><h3 class="section-title">الأجر</h3>${w ? `<div class="kpis"><div class="kpi" style="background:#1f4e79"><b>${money(w.value)}</b><span>الأجر الوظيفي الحالي (من ${dm(w.eff_date)})</span></div><div class="kpi" style="background:#2e8b57"><b>${money(w.supplement)}</b><span>المكمل</span></div></div>` : '<p class="hint">مفيش حركات مرتب مسجلة.</p>'}<a class="btn light no-print" href="#/wages?t=ledger&e=${id}">صحيفة تدرج المرتب كاملة</a></div>`); });
+
     $("#sections").querySelectorAll("button[data-file]").forEach((b) => b.addEventListener("click", async () => {
       const { data, error: err } = await sb.storage.from("decisions").createSignedUrl(b.dataset.file, 300);
       if (err) alertBox("تعذّر فتح الملف: " + err.message); else window.open(data.signedUrl, "_blank", "noopener");
@@ -441,7 +454,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const checked = (root, name) => [...root.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value);
   const adminTabs = (on) => `<div class="no-print" style="margin-bottom:14px">
     <a class="btn ${on === "users" ? "" : "light"}" href="#/admin">الحسابات والصلاحيات</a>
-    <a class="btn ${on === "audit" ? "" : "light"}" href="#/admin/audit">سجل التدقيق</a></div>`;
+    <a class="btn ${on === "audit" ? "" : "light"}" href="#/admin/audit">سجل التدقيق</a>
+    <a class="btn ${on === "logins" ? "" : "light"}" href="#/admin/logins">سجل الدخول</a></div>`;
 
   async function pageAdminUsers() {
     if (!isAdmin()) { location.hash = "#/home"; return; }
@@ -719,6 +733,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     d.body.innerHTML = `<div class="bar"><button id="pp">طباعة / حفظ PDF</button><button id="ww">تنزيل Word</button>
       اضغط على أي كلمة في المستند وعدّلها قبل الطباعة. للـPDF: اختار «Save as PDF» من نافذة الطباعة.</div>
       <div id="doc" contenteditable="true">${pages.join("")}</div>`;
+    const issuer = `مستخرج البيان: ${state.profile.display_name} — ${new Date().toLocaleString("ar-EG")}`;
+    d.querySelectorAll("#doc .pg, #doc .afp, #doc .stm").forEach((p) => p.insertAdjacentHTML("beforeend", `<div style="margin-top:14px;border-top:1px solid #999;padding-top:4px;font-size:10pt;font-family:Tahoma,Arial;color:#333">${esc(issuer)}</div>`));
     d.getElementById("pp").onclick = () => w.print();
     d.getElementById("ww").onclick = () => {
       const body = d.getElementById("doc").innerHTML.replace(/<div class="pg">/g, '<div class="pg" style="page-break-after:always">');
@@ -2102,7 +2118,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     box.innerHTML = `<form id="lf" class="filters" style="grid-template-columns:2fr 1fr auto"><label>بحث (الاسم، الوظيفة، الجهة)<input name="q" value="${esc(q)}"></label>
       <label>الحالة<select name="f">${FL.map(([v, l]) => `<option value="${v}" ${v === f ? "selected" : ""}>${l}</option>`).join("")}</select></label><button class="btn">عرض</button></form>
       <div class="no-print" style="margin:4px 0 10px">تصدير: <button class="btn light" data-x="pdf">PDF / طباعة</button> <button class="btn light" data-x="csv">Excel</button>
-        ${ro ? "" : ` &nbsp; للمحددين: <button class="btn light" id="lRen">تجديد جماعي</button>`} <button class="btn light" id="lDoc">مكاتبات ومحضر</button></div>
+        ${ro ? "" : ` &nbsp; للمحددين: <button class="btn light" id="lRen">تجديد جماعي</button> <button class="btn light" id="lImp">استيراد تواريخ من Excel</button>`} <button class="btn light" id="lDoc">مكاتبات ومحضر</button></div>
       ${L.length ? postTable(L, ro, { sel: true }) : `<div class="empty">لا توجد سجلات.</div>`}<p class="hint">${L.length} سجل</p>`;
     $("#lf").onsubmit = (e) => { e.preventDefault(); location.hash = `#/lead?t=${cat}&f=${e.target.f.value}&q=${encodeURIComponent(e.target.q.value.trim())}`; };
     bindPostTable(box, L);
@@ -2111,6 +2127,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (b.dataset.x === "csv") return downloadCsv(CATN[cat], LEAD_COLS.map((c) => c[0]), data());
       const w = openDoc(CATN[cat]); fillDoc(w, CATN[cat], [reportPage({ key: "leadership", title: `بيان ${CATN[cat]}`, sub: `حتى ${dm(today())}`, cols: LEAD_COLS.map((c) => c[0]), rows: data() })], { landscape: true });
     });
+    const im = $("#lImp"); if (im) im.onclick = () => importDates(cat);
     const rn = $("#lRen"); if (rn) rn.onclick = () => { const ids = selectedIds(box); if (!ids.length) return alertBox("حدد السجلات الأول."); renewForm(L.filter((r) => ids.includes(r.id))); };
     $("#lDoc").onclick = () => { const ids = selectedIds(box); if (!ids.length) return alertBox("حدد السجلات الأول."); location.hash = `#/lead?t=docs&ids=${ids.join(",")}`; };
   }
@@ -2293,7 +2310,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   HEAD_DEF.academic = "الإدارة العامة لعمليات الموارد البشرية\nالمناصب القيادية الأكاديمية";
   HEAD_DEF.admin = "الإدارة العامة لعمليات الموارد البشرية";
   const A_TYPES = ["عميد كلية", "وكيل كلية لشئون التعليم والطلاب", "وكيل كلية لشئون الدراسات العليا والبحوث", "وكيل كلية لشئون خدمة المجتمع وتنمية البيئة", "رئيس قسم", "مدير مركز / وحدة", "أخرى"];
-  const A_COLS = [["المنصب", (r) => r.post_type], ["الكلية", (r) => r.faculty], ["القسم", (r) => r.department], ["الاسم", (r) => `${r.rank ? r.rank + " " : ""}${r.name}`], ["طريقة الشغل", (r) => r.mode],
+  const A_COLS = [["المنصب", (r) => r.post_type], ["الكلية", (r) => r.faculty], ["القسم", (r) => r.department], ["الاسم", (r) => `${r.rank ? r.rank + " " : ""}${r.name}`], ["طريقة الشغل", (r) => r.mode], ["تاريخ الميلاد", (r) => dm(r.birth_date)],
     ["من", (r) => dm(r.start_date)], ["إلى", (r) => dm(r.end_date)], ["رقم وتاريخ القرار", (r) => [r.decision_no, dm(r.decision_date)].filter(Boolean).join(" — ")], ["الحالة", (r) => postStatus(r).t]];
   async function pageAcad(params) {
     if (!can("academic")) { location.hash = "#/home"; return; }
@@ -2308,7 +2325,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const exportRows = (L, title) => ({ pdf: () => { const w = openDoc(title); fillDoc(w, title, [reportPage({ key: "academic", title, sub: `حتى ${dm(today())}`, cols: A_COLS.map((c) => c[0]), rows: L.map((r) => A_COLS.map((c) => c[1](r) ?? "")) })], { landscape: true }); },
       csv: () => downloadCsv(title, A_COLS.map((c) => c[0]), L.map((r) => A_COLS.map((c) => c[1](r) ?? ""))) });
     const tbl = (L) => L.length ? `<div class="table-wrap"><table><thead><tr><th>م</th>${A_COLS.map((c) => `<th>${c[0]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
-      ${L.map((r, i) => { const s = postStatus(r); return `<tr><td>${i + 1}</td>${A_COLS.slice(0, 8).map((c) => `<td>${esc(c[1](r) ?? "")}</td>`).join("")}<td><span class="badge" style="background:${s.c};color:#fff">${s.t}</span></td>
+      ${L.map((r, i) => { const s = postStatus(r); return `<tr><td>${i + 1}</td>${A_COLS.slice(0, 9).map((c) => `<td>${esc(c[1](r) ?? "")}</td>`).join("")}<td><span class="badge" style="background:${s.c};color:#fff">${s.t}</span></td>
         <td class="no-print">${ro ? "" : `<button class="btn light" data-ae="${r.id}">تعديل</button>`}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">لا توجد سجلات.</div>`;
     const bind = () => box.querySelectorAll("[data-ae]").forEach((b) => b.onclick = () => acadForm(rows.find((r) => r.id === +b.dataset.ae)));
     if (tab === "alerts") {
@@ -2322,11 +2339,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }
     const fac = params.get("fac") || "", typ = params.get("typ") || "", q = params.get("q") || "";
     let L = rows.filter((r) => (!fac || r.faculty === fac) && (!typ || r.post_type === typ) && (!q || norm(`${r.name} ${r.department}`).includes(norm(q))));
-    L.sort((a, b) => (a.faculty || "").localeCompare(b.faculty || "") || A_TYPES.indexOf(a.post_type) - A_TYPES.indexOf(b.post_type));
+    const ord = (t) => /عميد/.test(t || "") ? 0 : /وكيل/.test(t || "") ? 1 : /رئيس قسم/.test(t || "") ? 2 : 3;
+    L.sort((a, b) => (a.faculty || "").localeCompare(b.faculty || "") || ord(a.post_type) - ord(b.post_type));
     const facs = [...new Set(rows.map((r) => r.faculty).filter(Boolean))].sort();
     box.innerHTML = `<form id="af2" class="filters" style="grid-template-columns:1.4fr 1fr 1fr auto"><label>بحث (الاسم أو القسم)<input name="q" value="${esc(q)}"></label>
       <label>الكلية<select name="fac"><option value="">الكل</option>${facs.map((f) => `<option ${f === fac ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
-      <label>المنصب<select name="typ"><option value="">الكل</option>${A_TYPES.map((t) => `<option ${t === typ ? "selected" : ""}>${t}</option>`).join("")}</select></label><button class="btn">عرض</button></form>
+      <label>المنصب<select name="typ"><option value="">الكل</option>${[...new Set(rows.map((r) => r.post_type).filter(Boolean))].sort().map((t) => `<option ${t === typ ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label><button class="btn">عرض</button></form>
       <div class="no-print" style="margin:4px 0 10px">بيان المناصب: <button class="btn light" id="ax1">PDF / Word</button> <button class="btn light" id="ax2">Excel</button></div>${tbl(L)}`;
     $("#af2").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(new FormData(e.target)); location.hash = "#/acad?" + u; };
     const ex = exportRows(L, "بيان المناصب القيادية الأكاديمية" + (fac ? " — " + fac : "")); $("#ax1").onclick = ex.pdf; $("#ax2").onclick = ex.csv; bind();
@@ -2462,9 +2480,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!can("admin")) { location.hash = "#/home"; return; }
     document.title = "الأجور — نظام عمليات الموارد البشرية";
     const tab = params.get("t") || "ledger", ro = !has("admin");
-    shell("#/wages", `<div class="card"><h2>الأجور</h2><div class="tabs no-print">${[["ledger", "صحيفة تدرج المرتب"], ["funding", "نوع التعيين"], ...(ro ? [] : [["raise", "العلاوة الدورية (جماعي)"]])].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/wages?t=${t}">${l}</a>`).join("")}</div><div id="wBox"></div></div>`);
+    shell("#/wages", `<div class="card"><h2>الأجور</h2><div class="tabs no-print">${[["ledger", "صحيفة تدرج المرتب"], ["legacy", "حاسبة ما قبل 2016"], ["funding", "نوع التعيين"], ...(ro ? [] : [["raise", "العلاوة الدورية (جماعي)"]])].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/wages?t=${t}">${l}</a>`).join("")}</div><div id="wBox"></div></div>`);
     const box = $("#wBox");
     if (tab === "funding") return wagesFunding(box);
+    if (tab === "legacy") return legacyTab(box);
     if (tab === "raise" && !ro) return wagesRaise(box);
     const eid = params.get("e");
     box.innerHTML = `<label style="display:block;max-width:520px">الموظف (الاسم أو الرقم القومي)<input id="wq" autocomplete="off" style="width:100%"></label><select id="wqs" size="6" style="display:none;max-width:520px;width:100%"></select><div id="wLed"></div>`;
@@ -2565,17 +2584,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <div class="tabs no-print">${[["rep", "الوظائف التكرارية"], ["lead", "القيادي والإشرافي"], ["lvl", "إجمالي الممول والشاغر بالمستوى"], ["un", "عاملين مش لاقيين صف في الاستمارة"]].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/budget?t=${t}&d=${asOf}">${l}</a>`).join("")}</div>
       <div id="bBox"><div class="empty">جاري الحساب من بيانات العاملين…</div></div></div>`);
     $("#bf").onsubmit = (e) => { e.preventDefault(); location.hash = `#/budget?t=${tab}&d=${e.target.d.value}`; };
-    const [rows, pool, emps, terms, posts] = await Promise.all([fetchAll("budget_rows", "*"), fetchAll("budget_pool", "*").catch(() => []),
-      fetchAll("employees", "id,full_name,national_id,job_title,job_level,job_group,work_entity,appointment_date,service_status", (q) => q.eq("archived", false)),
-      fetchAll("terminations", "employee_id,termination_date", (q) => q.eq("archived", false)).catch(() => []), fetchAll("posts", "title,cat", (q) => q.eq("archived", false)).catch(() => [])]);
-    // المشغول في تاريخ الحساب: معين قبله، ومش منتهية خدمته قبله
-    const termD = new Map(terms.map((t) => [t.employee_id, t.termination_date]));
-    const active = emps.filter((e) => (!e.appointment_date || e.appointment_date <= asOf) && (e.service_status === "بالخدمة" || (termD.get(e.id) && termD.get(e.id) > asOf)));
-    const idx = new Map(); rows.filter((r) => r.sheet === "rep").forEach((r) => { const k = r.tkey + "#" + r.lkey; (idx.get(k) || idx.set(k, []).get(k)).push(r); });
-    const occ = new Map(), unmatched = [];
-    active.forEach((e) => { const k = btk(e.job_title || "") + "#" + blk(e.job_level || ""), L = idx.get(k);
-      if (L) occ.set(L[0].id, (occ.get(L[0].id) || 0) + 1); else unmatched.push(e); });
-    rows.filter((r) => r.sheet === "lead").forEach((r) => occ.set(r.id, posts.filter((p) => bnk(p.title) === r.tkey).length));
+    let rows, pool, calc, activeN, ce, unmatched = [];
+    try {
+      [rows, pool, { data: calc, error: ce }, { data: activeN }] = await Promise.all([fetchAll("budget_rows", "*"), fetchAll("budget_pool", "*").catch(() => []),
+        sb.rpc("budget_calc", { as_of: asOf }), sb.rpc("budget_active_count", { as_of: asOf })]);
+      if (ce) throw ce;
+      if (tab === "un") { const r = await sb.rpc("budget_unmatched", { as_of: asOf }); if (r.error) throw r.error; unmatched = r.data || []; }
+    } catch (err) { $("#bBox").innerHTML = `<div class="msg err">تعذّر الحساب: ${esc(err.message || err)}. اتأكد إن ملف التحديثات 99_all_updates.sql اتشغل.</div>`; return; }
+    const occ = new Map((calc || []).map((c) => [c.row_id, c.occupied])), active = { length: activeN || 0 };
     const box = $("#bBox"), heads = ["المجموعة الوظيفية", "المجموعة النوعية", "المسمى الوظيفي", "المستوى", "الممول", "المشغول", "الخالي"];
     const line = (r) => { const o = occ.get(r.id) || 0; return [r.grp, r.sub, r.title, r.level, r.funded, o, r.funded - o]; };
     const show = (title, data, cols = heads) => {
@@ -2683,6 +2699,329 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (o) o.onclick = async () => { await sb.from("msg_threads").update({ status: "open" }).eq("id", t.id); route(); };
   }
 
+
+  // ================================================================ إضافة موظف جديد / تعديل بيانات موظف (مدير النظام)
+  const EMP_LISTS = { gender: ["ذكر", "انثى"], marital_status: ["أعزب", "متزوج", "مطلق", "أرمل"], funding: ["معين على الموازنة", "معين على الفصل المستقل والصناديق الخاصة", "معين على الكادر الطبي"],
+    employment_status: ["مثبت", "متعاقد", "استعانة", "تكليف"], job_level: ["الممتازة", "العالية", "مدير عام", "الاستشارية", "كبير", "الأول (أ)", "الأول (ب)", "الثاني (أ)", "الثاني (ب)", "الثالث (أ)", "الثالث (ب)", "الثالث (ج)", "الرابع (أ)", "الرابع (ب)", "الخامس (أ)", "الخامس (ب)", "السادس (أ)"],
+    job_group: ["التخصصية", "الفنية", "الكتابية", "الحرفية", "الخدمات المعاونه", "القيادية"], cadre: ["كادر عام", "كادر خاص"] };
+  async function pageEmpForm(id) {
+    if (!isAdmin()) { location.hash = "#/employees"; return; }
+    const main = shell("#/employees", `<div class="card"><div class="empty">جاري التحميل…</div></div>`);
+    let e = {};
+    if (id) { const { data } = await sb.from("employees").select("*").eq("id", id).maybeSingle(); if (!data) { main.innerHTML = `<div class="card"><div class="msg err">الموظف غير موجود.</div></div>`; return; } e = data; }
+    const ents = (await workEntities().catch(() => [])) || [];
+    const F = EMP_FIELDS.filter(([, k]) => !["id", "_unit"].includes(k));
+    main.innerHTML = `<div class="card"><div class="emp-head"><h2>${id ? "تعديل بيانات: " + esc(e.full_name) : "إضافة موظف جديد"}</h2><a class="btn light" href="${id ? "#/employee/" + id : "#/employees"}">رجوع</a></div>
+      <form id="ef2"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+        <label style="grid-column:span 2">الاسم رباعي<input name="full_name" value="${esc(e.full_name || "")}" required></label>
+        ${F.map(([l, k, kind]) => `<label>${l}<input name="${k}" ${kind === "date" ? 'type="date"' : ""} value="${esc(e[k] ?? "")}" ${EMP_LISTS[k] || k === "work_entity" ? `list="el_${k}"` : ""}>${EMP_LISTS[k] ? `<datalist id="el_${k}">${EMP_LISTS[k].map((o) => `<option value="${o}">`).join("")}</datalist>` : ""}
+          ${k === "work_entity" ? `<datalist id="el_work_entity">${ents.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : ""}</label>`).join("")}
+        <label>حالة الخدمة<select name="service_status"><option ${e.service_status !== "منتهية خدمته" ? "selected" : ""}>بالخدمة</option><option ${e.service_status === "منتهية خدمته" ? "selected" : ""}>منتهية خدمته</option></select></label>
+      </div><p class="hint">الرقم القومي لازم يكون 14 رقم. تاريخ الميلاد والنوع بيتملوا لوحدهم من الرقم القومي لو سبتهم فاضيين. نوع التعيين لازم يكون واحد من التلاتة.</p>
+      <button class="btn gold">حفظ</button> <span id="efm"></span></form></div>`;
+    const f = $("#ef2");
+    f.national_id.addEventListener("change", () => {
+      const n = toEn(f.national_id.value).trim(); f.national_id.value = n;
+      if (/^[23]\d{13}$/.test(n)) { const y = (n[0] === "2" ? 1900 : 2000) + +n.slice(1, 3);
+        if (!f.birth_date.value) f.birth_date.value = `${y}-${n.slice(3, 5)}-${n.slice(5, 7)}`; if (!f.gender.value) f.gender.value = +n[12] % 2 ? "ذكر" : "انثى"; }
+    });
+    f.onsubmit = async (ev) => {
+      ev.preventDefault(); const rec = { full_name: f.full_name.value.trim(), service_status: f.service_status.value };
+      F.forEach(([, k]) => { const x = toEn(f[k].value).trim(); rec[k] = x === "" ? null : x; });
+      if (rec.national_id && !/^[23]\d{13}$/.test(rec.national_id)) { $("#efm").innerHTML = `<span style="color:#b42318">الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3.</span>`; return; }
+      if (rec.funding && !EMP_LISTS.funding.includes(rec.funding)) { $("#efm").innerHTML = `<span style="color:#b42318">اختار نوع التعيين من القائمة.</span>`; return; }
+      if (rec.gender && !["ذكر", "انثى"].includes(rec.gender)) rec.gender = /^ان|^أن/.test(rec.gender) ? "انثى" : "ذكر";
+      if (!id && rec.national_id) { const { data: dup } = await sb.from("employees").select("id,full_name").eq("national_id", rec.national_id).limit(1);
+        if (dup && dup.length) { $("#efm").innerHTML = `<span style="color:#b42318">الرقم القومي ده موجود بالفعل للموظف <a href="#/employee/${dup[0].id}">${esc(dup[0].full_name)}</a>.</span>`; return; } }
+      const res = id ? await sb.from("employees").update(rec).eq("id", id).select("id").single() : await sb.from("employees").insert(rec).select("id").single();
+      if (res.error) { $("#efm").innerHTML = `<span style="color:#b42318">تعذّر الحفظ: ${esc(res.error.message)}</span>`; return; }
+      entityCache = null; location.hash = `#/employee/${res.data.id}`;
+    };
+  }
+
+
+  // ================================================================ لوحة الإحصائيات (رسوم بيانية ملونة) + جودة البيانات
+  const PAL = ["#1f4e79", "#d4a017", "#2e8b57", "#c0392b", "#6c3fa0", "#e67e22", "#16a085", "#7f8c8d", "#2980b9", "#8e44ad", "#27ae60", "#d35400", "#34495e", "#b03a2e", "#117864", "#7d6608"];
+  const fmt = (n) => Number(n || 0).toLocaleString("ar-EG");
+  function hbars(title, data, color) {
+    data = data || []; const max = Math.max(1, ...data.map((d) => d[1]));
+    return `<div class="card chart"><h3>${title}</h3>${data.length ? data.map(([k, v], i) => `<div class="hb"><span class="hb-l" title="${esc(k)}">${esc(k)}</span>
+      <span class="hb-t"><span class="hb-f" style="width:${(v / max * 100).toFixed(1)}%;background:${color || PAL[i % PAL.length]}"></span></span><b>${fmt(v)}</b></div>`).join("") : '<p class="hint">لا توجد بيانات.</p>'}</div>`;
+  }
+  function donut(title, data) {
+    data = data || []; const tot = data.reduce((s, d) => s + d[1], 0) || 1; let a = 0;
+    const arcs = data.map(([, v], i) => { const s = a / tot * 2 * Math.PI, e = (a += v) / tot * 2 * Math.PI, L = e - s > Math.PI ? 1 : 0;
+      const p = (t, r) => `${60 + r * Math.sin(t)},${60 - r * Math.cos(t)}`;
+      return data.length === 1 ? `<circle cx="60" cy="60" r="45" fill="none" stroke="${PAL[0]}" stroke-width="22"/>` : `<path d="M${p(s, 45)} A45,45 0 ${L} 1 ${p(e, 45)}" fill="none" stroke="${PAL[i % PAL.length]}" stroke-width="22"/>`; }).join("");
+    return `<div class="card chart"><h3>${title}</h3><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 120 120" width="160" height="160">${arcs}<text x="60" y="65" text-anchor="middle" font-size="15" font-weight="bold" fill="#12365a">${fmt(tot)}</text></svg>
+      <div>${data.map(([k, v], i) => `<div style="margin:4px 0"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${PAL[i % PAL.length]};margin-left:6px"></span>${esc(k)}: <b>${fmt(v)}</b> <span class="hint">(${(v / tot * 100).toFixed(1)}%)</span></div>`).join("")}</div></div></div>`;
+  }
+  function columns(title, data, color, note) {
+    data = data || []; const max = Math.max(1, ...data.map((d) => d[1]));
+    return `<div class="card chart"><h3>${title}</h3>${note ? `<p class="hint">${note}</p>` : ""}${data.length ? `<div class="cols">${data.map(([k, v]) => `<div class="col"><b>${fmt(v)}</b><span class="col-b" style="height:${Math.max(3, v / max * 150)}px;background:${color}"></span><span class="col-l">${esc(k)}</span></div>`).join("")}</div>` : '<p class="hint">لا توجد بيانات.</p>'}</div>`;
+  }
+  async function pageDash() {
+    document.title = "لوحة الإحصائيات — نظام عمليات الموارد البشرية";
+    const main = shell("#/dash", `<div class="card"><h2>لوحة الإحصائيات والتحركات الوظيفية</h2><div id="dBoxS"><div class="empty">جاري الحساب…</div></div></div>`);
+    const [{ data: S, error }, { data: FU }] = await Promise.all([sb.rpc("stats_dashboard"), sb.rpc("stats_future")]);
+    if (!document.body.contains(main)) return;
+    if (error) { $("#dBoxS").innerHTML = `<div class="msg err">تعذّر: ${esc(error.message)}. شغّل سكربت التحديث update_all.py.</div>`; return; }
+    const kp = [["العاملون بالخدمة", S.active, "#1f4e79"], ["منتهية خدمتهم", S.ended, "#7f8c8d"], ["في إجازة الآن", S.on_leave, "#d4a017"], ["منتدبون الآن", S.seconded, "#16a085"], ["يبلغون الستين خلال سنة", S.retire_12m, "#c0392b"]];
+    $("#dBoxS").innerHTML = `<div class="no-print" style="text-align:left;margin-bottom:8px"><button class="btn light" onclick="window.print()">طباعة اللوحة</button></div>
+      <div class="kpis">${kp.map(([l, v, c]) => `<div class="kpi" style="background:${c}"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
+      <h3 style="color:#12365a;margin:6px 0">النظرة المستقبلية</h3><div class="dgrid">
+        ${columns("المستحقون للترقية بالأقدمية حسب السنة", (FU || {}).promo_due, "#2e8b57", "حسب تاريخ المستوى + 3 سنين (سنة من الأول (ب)).")}
+        ${columns("وظائف قيادية وإشرافية تنتهي مدتها (بالشهر)", (FU || {}).posts_end, "#6c3fa0")}
+        ${columns("مناصب أكاديمية تنتهي مدتها (بالشهر)", (FU || {}).acad_end, "#2980b9")}
+        ${columns("إجازات تنتهي خلال 6 شهور (بالشهر)", (FU || {}).leaves_end, "#d4a017")}
+        ${hbars("الوظائف الخالية في استمارة 5 حسب المستوى", (FU || {}).vacant, "#c0392b")}
+      </div><h3 style="color:#12365a;margin:14px 0 6px">الوضع الحالي</h3>
+      <div class="dgrid">
+        ${columns("المحالون للمعاش (بلوغ الستين) في السنين الجاية", S.retire, "#c0392b", "عدد اللي هيبلغوا سن المعاش كل سنة، عشان تخطط للإحلال والتعيين بدري.")}
+        ${columns("التعيينات حسب السنة (آخر 15 سنة)", S.hires, "#2e8b57")}
+        ${columns("إنهاء الخدمة حسب السنة", S.terms, "#6c3fa0")}
+        ${donut("نوع التعيين", S.funding)}
+        ${donut("النوع", S.gender)}
+        ${donut("الفئات العمرية", S.ages)}
+        ${hbars("العاملون حسب المجموعة الوظيفية", S.jgroup)}
+        ${hbars("العاملون حسب المستوى الوظيفي", S.level, "#1f4e79")}
+        ${hbars("أكبر 15 جهة عمل", S.entity, "#2980b9")}
+        ${donut("أسباب إنهاء الخدمة", S.term_types)}
+        ${hbars("الإجازات السارية الآن حسب النوع", S.leaves_now, "#d4a017")}
+        ${hbars("الجزاءات حسب النوع", S.penalties, "#b03a2e")}
+      </div>`;
+  }
+
+  async function pageDQ(params) {
+    if (!can("admin")) { location.hash = "#/home"; return; }
+    document.title = "جودة البيانات — نظام عمليات الموارد البشرية";
+    const code = params.get("c") || "";
+    const main = shell("#/dq", `<div class="card"><h2>جودة البيانات</h2><p class="hint">كل مشكلة في البيانات بعددها. اضغط على أي بند تشوف أسماء الموظفين، وتفتح ملف أي واحد وتصلحه، أو تطلع الكشف PDF/Word/Excel.</p><div id="dqBox"><div class="empty">جاري الفحص…</div></div></div>`);
+    const { data: sum, error } = await sb.rpc("dq_summary");
+    if (!document.body.contains(main)) return;
+    if (error) { $("#dqBox").innerHTML = `<div class="msg err">تعذّر: ${esc(error.message)}. شغّل سكربت التحديث update_all.py.</div>`; return; }
+    const { count: total } = await sb.from("employees").select("id", { count: "exact", head: true }).eq("archived", false);
+    const bad = (sum || []).reduce((s, x) => s + x.cnt, 0);
+    const score = Math.max(0, 100 - Math.round(bad / Math.max(1, (total || 1) * 6) * 100));
+    $("#dqBox").innerHTML = `<div class="kpis"><div class="kpi" style="background:${score >= 85 ? "#2e8b57" : score >= 65 ? "#d4a017" : "#c0392b"}"><b>${score}%</b><span>مؤشر جودة البيانات</span></div>
+      <div class="kpi" style="background:#1f4e79"><b>${fmt(total)}</b><span>إجمالي الموظفين</span></div><div class="kpi" style="background:#c0392b"><b>${fmt(bad)}</b><span>إجمالي الملاحظات</span></div></div>
+      <div class="dqgrid">${(sum || []).map((x) => `<a class="dqi ${x.code === code ? "on" : ""}" href="#/dq?c=${x.code}"><b>${fmt(x.cnt)}</b><span>${esc(x.label)}</span></a>`).join("") || '<p class="hint">مفيش ملاحظات. ✓</p>'}</div><div id="dqList"></div>`;
+    if (!code) return;
+    const label = ((sum || []).find((x) => x.code === code) || {}).label || "";
+    const rows = await fetchAll("v_data_quality", "id,full_name,national_id,work_entity,detail", (q) => q.eq("code", code)).catch(() => []);
+    const heads = ["الاسم", "الرقم القومي", "جهة العمل", "تفاصيل"], data = rows.map((r) => [r.full_name, r.national_id, r.work_entity, r.detail]);
+    $("#dqList").innerHTML = `<div class="card" style="padding:12px"><div class="emp-head"><h3 style="margin:0">${esc(label)} (${fmt(rows.length)})</h3><span class="no-print"><button class="btn light" id="dqP">PDF / Word</button> <button class="btn light" id="dqC">Excel</button></span></div>
+      <div class="table-wrap" style="max-height:520px;overflow:auto"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
+      ${rows.slice(0, 500).map((r) => `<tr><td><a href="#/employee/${r.id}">${esc(r.full_name)}</a></td><td class="num">${esc(r.national_id || "")}</td><td>${esc(r.work_entity || "")}</td><td>${esc(r.detail || "")}</td>
+        <td class="no-print">${isAdmin() ? `<a class="btn light" href="#/employee/${r.id}/edit">تصليح</a>` : ""}</td></tr>`).join("")}</tbody></table></div>${rows.length > 500 ? `<p class="hint">ظاهر أول 500، والكشف فيه الكل.</p>` : ""}</div>`;
+    $("#dqC").onclick = () => downloadCsv("جودة البيانات - " + label, heads, data);
+    $("#dqP").onclick = () => { const w = openDoc("جودة البيانات"); fillDoc(w, "جودة البيانات - " + label, [reportPage({ key: "admin", title: "جودة البيانات: " + label, sub: `حتى ${dm(today())}`, cols: heads, rows: data })], { landscape: true }); };
+  }
+
+
+  // ================================================================ أصوات التنبيه وإشعارات سطح المكتب
+  let lastAlertN = null;
+  function beep() {
+    try { const C = new (window.AudioContext || window.webkitAudioContext)(), t = C.currentTime;
+      [880, 1175, 1568].forEach((f, i) => { const o = C.createOscillator(), g = C.createGain(); o.type = "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t + i * 0.16); g.gain.exponentialRampToValueAtTime(0.25, t + i * 0.16 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.15);
+        o.connect(g).connect(C.destination); o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.16); }); } catch (e) { /* */ }
+  }
+  async function alertTick() {
+    if (!state.profile) return;
+    const m = await msgBadge(true).catch(() => 0); inboxCache.t = 0; await inboxBadge().catch(() => {});
+    const n = (m || 0) + (inboxCache.n || 0);
+    if (lastAlertN !== null && n > lastAlertN) {
+      beep();
+      try { if (window.Notification && Notification.permission === "granted") new Notification("نظام عمليات الموارد البشرية", { body: `عندك ${n} تنبيه جديد (رسائل أو موضوعات محالة ليك)`, icon: "logo.png" }); } catch (e) { /* */ }
+    }
+    lastAlertN = n;
+  }
+  setInterval(alertTick, 60000);
+  document.addEventListener("click", () => { try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* */ } }, { once: true });
+
+  // ================================================================ حاسبة الأجر قبل 2016 (العلاوات الخاصة 1987–2015) — نفس منطق السيستم القديم
+  const SPECIAL = { 1987: [20, 0], 1988: [15, 0], 1989: [15, 0], 1990: [15, 0], 1991: [15, 0], 1992: [20, 0], 1993: [10, 0], 1994: [10, 0], 1995: [10, 0], 1996: [10, 0], 1997: [10, 0], 1998: [10, 0],
+    1999: [10, 0], 2000: [10, 0], 2001: [10, 0], 2002: [10, 0], 2003: [10, 0], 2004: [10, 0], 2005: [20, 30], 2006: [10, 36], 2007: [15, 0], 2008: [30, 0], 2009: [10, 0], 2010: [10, 0], 2011: [15, 0], 2012: [15, 0], 2013: [10, 0], 2014: [10, 0] };
+  const r2 = (x) => Math.round((+x + 1e-9) * 100) / 100;
+  function legacyCalc(hireYear, startBasic, periodic, firstPeriodic, retro) {
+    const first = retro ? 1987 : hireYear, G = {}, K = {}, rows = [];
+    for (let y = first; y < 2016; y++) {
+      const [pct, mn] = SPECIAL[y] || [0, 0], C = pct / 100;
+      if (y < hireYear) { const g = (C || mn) ? Math.max(r2(startBasic * C), mn) : 0; G[y] = g; rows.push({ y, pct, pre: true, E: startBasic, F: 0, G: g, I: 0, K: null }); continue; }
+      const E = y === hireYear ? startBasic : K[y - 1], F = y >= firstPeriodic ? +periodic : 0, g = (C || mn) ? Math.max(r2(E * C), mn) : 0;
+      G[y] = g;
+      const I = y === hireYear ? Object.entries(G).filter(([k]) => +k <= y - 5).reduce((s, [, v]) => s + v, 0) : (G[y - 5] || 0);
+      K[y] = r2(E + F + I); rows.push({ y, pct, pre: false, E, F, G: g, I: r2(I), K: K[y] });
+    }
+    const unmerged = r2([2011, 2012, 2013, 2014].reduce((s, k) => s + (G[k] || 0), 0));
+    return { rows, G, unmerged, base2015: K[2014], functional2015: K[2015] != null ? r2(K[2015] + unmerged) : null };
+  }
+  function legacyTab(box) {
+    box.innerHTML = `<p class="hint">حاسبة الأجر قبل قانون الخدمة المدنية (العلاوات الخاصة 1987 – 2015): العلاوة الخاصة = الأساسي × النسبة (بالحد الأدنى إن وُجد) وتُضم بعد 5 سنين، وفي 1/7/2015 الأجر الوظيفي = الأساسي + العلاوات غير المضمومة (2011 – 2014). تقدر تحفظ الناتج حركات في صحيفة الموظف.</p>
+      <label style="display:block;max-width:520px">الموظف (اختياري للحفظ)<input id="lgq" autocomplete="off" style="width:100%"></label><select id="lgs" size="5" style="display:none;max-width:520px;width:100%"></select>
+      <form id="lgf" class="filters" style="grid-template-columns:repeat(5,1fr) auto"><label>تاريخ التعيين<input type="date" name="hire" required></label><label>الأجر الأساسي عند التعيين<input type="number" step="0.01" name="basic" required></label>
+        <label>العلاوة الدورية المقطوعة<input type="number" step="0.01" name="per" value="0"></label><label>أول سنة دورية<input type="number" name="fp"></label>
+        <label style="flex-direction:row;gap:6px;align-items:center"><input type="checkbox" name="retro" checked> احتساب علاوات قبل التعيين</label><button class="btn">احسب</button></form><div id="lgr"></div>`;
+    let emp = null, t; const qi = $("#lgq"), sl = $("#lgs");
+    qi.oninput = () => { emp = null; clearTimeout(t); t = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
+      let qb = sb.from("employees").select("id,full_name,national_id,appointment_date").eq("archived", false).limit(10);
+      qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+      const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 300); };
+    sl.onchange = () => { emp = sl._d[+sl.value]; qi.value = emp.full_name; sl.style.display = "none"; if (emp.appointment_date) $("#lgf").hire.value = emp.appointment_date; };
+    $("#lgf").onsubmit = (e) => {
+      e.preventDefault(); const f = e.target, hire = f.hire.value, hy = +hire.slice(0, 4);
+      if (hy >= 2016) { $("#lgr").innerHTML = `<div class="msg">التعيين بعد 2015، فمفيش علاوات خاصة قديمة. الأجر بيتحسب من صحيفة التدرج العادية.</div>`; return; }
+      const R = legacyCalc(hy, +f.basic.value, +f.per.value || 0, +f.fp.value || hy + 1, f.retro.checked);
+      const heads = ["السنة", "النسبة %", "الأساسي أول السنة", "الدورية", "العلاوة الخاصة", "المضموم", "الأساسي آخر السنة"];
+      const data = R.rows.map((r) => [r.y + (r.pre ? " (قبل التعيين)" : ""), r.pct, money(r.E), money(r.F), money(r.G), money(r.I), r.K == null ? "" : money(r.K)]);
+      $("#lgr").innerHTML = `<div class="kpis"><div class="kpi" style="background:#1f4e79"><b>${money(R.base2015)}</b><span>الأساسي في 30/6/2015</span></div><div class="kpi" style="background:#d4a017"><b>${money(R.unmerged)}</b><span>علاوات غير مضمومة 2011–2014</span></div>
+        <div class="kpi" style="background:#2e8b57"><b>${money(R.functional2015)}</b><span>الأجر الوظيفي في 1/7/2015</span></div></div>
+        <div class="no-print" style="margin:6px 0"><button class="btn light" id="lgP">PDF / Word</button> <button class="btn light" id="lgC">Excel</button>${emp && has("admin") ? ` <button class="btn gold" id="lgS">حفظ كحركات في صحيفة ${esc(emp.full_name)}</button>` : ""}</div>
+        <div class="table-wrap" style="max-height:480px;overflow:auto"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${data.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      $("#lgC").onclick = () => downloadCsv("حاسبة الأجر قبل 2016", heads, data);
+      $("#lgP").onclick = () => { const w = openDoc("حاسبة"); fillDoc(w, "حاسبة الأجر قبل 2016", [reportPage({ key: "admin", title: "حساب الأجر والعلاوات الخاصة قبل 2016", sub: emp ? emp.full_name : "", cols: heads, rows: data })], { landscape: true }); };
+      const sv = $("#lgS"); if (sv) sv.onclick = async () => {
+        const ents = [{ eff_date: hire, kind: "تعيين", mode: "تحديد", value: +f.basic.value, note: "الأجر الأساسي عند التعيين" }];
+        R.rows.filter((r) => !r.pre).forEach((r) => { const d = r.y === hy ? hire : `${r.y}-07-01`;
+          if (r.I) ents.push({ eff_date: d, kind: "خاصة", mode: "مبلغ", value: r.I, note: r.y === hy ? `علاوات خاصة سابقة (حتى ${r.y - 5})` : `ضم العلاوة الخاصة لسنة ${r.y - 5}` });
+          if (r.F) ents.push({ eff_date: d, kind: "دورية", mode: "مبلغ", value: r.F, note: "علاوة دورية مقطوعة" }); });
+        [2011, 2012, 2013, 2014].forEach((k) => { if (R.G[k]) ents.push({ eff_date: "2015-07-01", kind: "خاصة", mode: "مبلغ", value: R.G[k], note: `علاوة خاصة ${k} غير مضمومة — أُدمجت في الوظيفي 1/7/2015` }); });
+        ents.push({ eff_date: "2015-07-01", kind: "الأجر الوظيفي", mode: "تحديد", value: R.functional2015, note: "الأجر الوظيفي المحوّل في 1/7/2015 (من الحاسبة)" });
+        const batch = "legacy-" + Date.now(), { error } = await sb.from("salary_entries").insert(ents.map((x) => Object.assign({ employee_id: emp.id, batch }, x)));
+        if (error) return alertBox(error.message); alertBox(`تم حفظ ${ents.length} حركة في صحيفة ${emp.full_name} ✓`);
+      };
+    };
+  }
+
+  // ================================================================ استيراد تواريخ الوظائف الإشرافية/القيادية من Excel (لصق)
+  function importDates(cat) {
+    const box = $("#lForm");
+    box.innerHTML = `<div class="card" style="padding:14px;background:#eef6ff"><h3 style="margin-top:0">استيراد تواريخ ${CATN[cat]} من Excel</h3>
+      <p class="hint">من ملف Excel انسخ 3 أعمدة بالترتيب: <b>الاسم | تاريخ شغل الوظيفة | تاريخ انتهاء المدة</b> (ممكن عمود رابع: تاريخ التعيين/التكليف)، والصقهم هنا. التاريخ بأي شكل (1/7/2025 أو 2025-07-01). المطابقة بالاسم.</p>
+      <textarea id="imT" rows="8" style="width:100%" placeholder="محمد أحمد علي	1/7/2025	30/6/2026"></textarea>
+      <button class="btn" id="imP">معاينة</button> <button class="btn light" id="imC">إلغاء</button><div id="imR"></div></div>`;
+    $("#imC").onclick = () => { box.innerHTML = ""; };
+    const pd = (s) => { s = toEn(String(s || "")).trim(); let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+      m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null; };
+    $("#imP").onclick = async () => {
+      const rows = (await allPosts(true)).filter((r) => r.cat === cat), plan = [], miss = [];
+      $("#imT").value.split("\n").map((l) => l.split("\t")).filter((c) => c[0] && c[0].trim()).forEach((c) => {
+        const n = norm(c[0]).replace(/\s+/g, " ").trim(), hit = rows.filter((r) => norm(r.name).replace(/\s+/g, " ").trim() === n);
+        const s = pd(c[1]), e = pd(c[2]), d = pd(c[3]);
+        if (hit.length === 1 && (s || e)) plan.push({ r: hit[0], s, e, d }); else miss.push(c[0].trim());
+      });
+      $("#imR").innerHTML = `<div class="msg">هيتحدث ${plan.length} سجل.${miss.length ? ` مش لاقي أو التاريخ غلط: ${miss.length} (${esc(miss.slice(0, 8).join("، "))}${miss.length > 8 ? "…" : ""})` : ""}</div>
+        ${plan.length ? `<button class="btn gold" id="imA">تطبيق</button>` : ""}`;
+      const a = $("#imA"); if (a) a.onclick = async () => {
+        for (const p of plan) { const u = {}; if (p.s) u.start_date = p.s; if (p.e) u.end_date = p.e; if (p.d) u.dec_date = p.d;
+          const { error } = await sb.from("posts").update(u).eq("id", p.r.id); if (error) return alertBox(`${p.r.name}: ${error.message}`); }
+        alertBox(`تم تحديث ${plan.length} سجل ✓`); route();
+      };
+    };
+  }
+
+
+  // ================================================================ البحث الشامل
+  async function pageSearch(params) {
+    const q0 = (params.get("q") || "").trim(), q = toEn(q0).replace(/[%,()]/g, "").trim();
+    document.title = "بحث شامل — نظام عمليات الموارد البشرية";
+    const main = shell("", `<div class="card"><h2>بحث شامل: «${esc(q0)}»</h2><div id="gsr"><div class="empty">جاري البحث في كل الشاشات…</div></div></div>`);
+    if (q.length < 2) { $("#gsr").innerHTML = `<div class="empty">اكتب كلمتين على الأقل.</div>`; return; }
+    const words = norm(q).split(" ").filter(Boolean), num = /^\d+$/.test(q);
+    const jobs = [];
+    let eq = sb.from("employees").select("id,full_name,national_id,work_entity,job_title,service_status").eq("archived", false).limit(30);
+    eq = num ? eq.like("national_id", `%${q}%`) : words.reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), eq);
+    jobs.push(["العاملون", eq, (r) => `<a href="#/employee/${r.id}">${esc(r.full_name)}</a> <span class="hint">${esc(r.national_id || "")} — ${esc(r.job_title || "")} — ${esc(r.work_entity || "")}${r.service_status !== "بالخدمة" ? " — " + esc(r.service_status) : ""}</span>`]);
+    if (can("correspondence")) jobs.push(["الصادر والوارد", sb.from("topics").select("id,direction,reg_no,subject,person_name,status").eq("archived", false)
+      .or(`subject.ilike.%${q}%,person_name.ilike.%${q}%,reg_no.ilike.%${q}%,person_nid.ilike.%${q}%`).limit(20), (r) => `<a href="#/topic/${r.id}">${esc(r.direction)} ${esc(r.reg_no || "")}: ${esc(r.subject)}</a> <span class="hint">${esc(r.person_name || "")}</span>`]);
+    if (can("leadership")) jobs.push(["الوظائف القيادية والإشرافية", sb.from("posts").select("id,name,title,place,end_date").eq("archived", false).or(`name.ilike.%${q}%,title.ilike.%${q}%,place.ilike.%${q}%`).limit(20),
+      (r) => `<a href="#/lead?q=${encodeURIComponent(r.name)}">${esc(r.name)}</a> <span class="hint">${esc(r.title || "")} — ${esc(r.place || "")} — حتى ${dmy(r.end_date)}</span>`]);
+    if (can("academic")) jobs.push(["المناصب الأكاديمية", sb.from("academic_posts").select("id,name,post_type,faculty,department,end_date").eq("archived", false).or(`name.ilike.%${q}%,faculty.ilike.%${q}%,department.ilike.%${q}%`).limit(20),
+      (r) => `<a href="#/acad?q=${encodeURIComponent(r.name)}">${esc(r.name)}</a> <span class="hint">${esc(r.post_type || "")} — ${esc(r.faculty || "")} ${esc(r.department || "")} — حتى ${dmy(r.end_date)}</span>`]);
+    jobs.push(["الرسائل", sb.from("v_my_threads").select("id,subject,last_at").ilike("subject", `%${q}%`).limit(20), (r) => `<a href="#/msg/${r.id}">${esc(r.subject)}</a> <span class="hint">${new Date(r.last_at).toLocaleDateString("ar-EG")}</span>`]);
+    const res = await Promise.all(jobs.map((j) => j[1].then((x) => x).catch(() => ({ data: [] }))));
+    if (!document.body.contains(main)) return;
+    const html = jobs.map((j, i) => { const d = (res[i] && res[i].data) || []; return d.length ? `<h3>${j[0]} <span class="badge">${d.length}</span></h3><ul style="line-height:2">${d.map((r) => `<li>${j[2](r)}</li>`).join("")}</ul>` : ""; }).join("");
+    $("#gsr").innerHTML = html || `<div class="empty">مفيش نتايج.</div>`;
+  }
+
+  // ================================================================ التقرير الشهري
+  async function pageMonthly(params) {
+    if (!can("admin")) { location.hash = "#/home"; return; }
+    const now = new Date(), def = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`, m = params.get("m") || def;
+    const a = `${m}-01`, b = iso(addD(addY(D(a), 0), new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() - 1));
+    document.title = "التقرير الشهري — نظام عمليات الموارد البشرية";
+    const main = shell("#/monthly", `<div class="card"><h2>التقرير الشهري</h2><form id="mf2" class="filters no-print" style="grid-template-columns:1fr auto auto"><label>الشهر<input type="month" name="m" value="${m}"></label>
+      <button class="btn">عرض</button><button type="button" class="btn light" id="mP">طباعة / PDF / Word</button></form><div id="mR"><div class="empty">جاري التجميع…</div></div></div>`);
+    $("#mf2").onsubmit = (e) => { e.preventDefault(); location.hash = "#/monthly?m=" + e.target.m.value; };
+    const cnt = (t, f) => f(sb.from(t).select("id", { count: "exact", head: true })).then((r) => r.count || 0).catch(() => 0);
+    const items = [
+      ["تعيينات جديدة", cnt("employees", (q) => q.gte("appointment_date", a).lte("appointment_date", b)), "#2e8b57"],
+      ["قرارات إنهاء خدمة", cnt("terminations", (q) => q.eq("archived", false).gte("termination_date", a).lte("termination_date", b)), "#6c3fa0"],
+      ["إجازات بدأت", cnt("leaves", (q) => q.eq("archived", false).gte("start_date", a).lte("start_date", b)), "#d4a017"],
+      ["إجازات انتهت", cnt("leaves", (q) => q.eq("archived", false).gte("end_date", a).lte("end_date", b)), "#e67e22"],
+      ["ندب بدأ", cnt("secondments", (q) => q.eq("archived", false).gte("start_date", a).lte("start_date", b)), "#16a085"],
+      ["جزاءات صدرت", cnt("penalties", (q) => q.eq("archived", false).gte("decision_date", a).lte("decision_date", b)), "#c0392b"],
+      ["جزاءات مُحيت", cnt("penalties", (q) => q.eq("archived", false).gte("erasure_date", a).lte("erasure_date", b)), "#7f8c8d"],
+      ["ترقيات", cnt("promotions", (q) => q.eq("archived", false).gte("effective_date", a).lte("effective_date", b)), "#1f4e79"],
+      ["موضوعات واردة/صادرة", cnt("topics", (q) => q.eq("archived", false).gte("reg_date", a).lte("reg_date", b)), "#2980b9"],
+      ["إفادات وبيانات حالة اتطبعت", cnt("service_docs_log", (q) => q.gte("created_at", a).lte("created_at", b + "T23:59:59")), "#8e44ad"],
+      ["وظائف قيادية/إشرافية انتهت مدتها", cnt("posts", (q) => q.eq("archived", false).gte("end_date", a).lte("end_date", b)), "#b03a2e"],
+      ["مرات دخول المستخدمين", cnt("login_log", (q) => q.gte("at", a).lte("at", b + "T23:59:59")), "#34495e"]];
+    const vals = await Promise.all(items.map((x) => x[1]));
+    if (!document.body.contains(main)) return;
+    const mname = new Date(a).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+    $("#mR").innerHTML = `<p>ملخص شهر <b>${mname}</b> (من ${dm(a)} إلى ${dm(b)})</p><div class="kpis">${items.map((x, i) => `<div class="kpi" style="background:${x[2]}"><b>${fmt(vals[i])}</b><span>${x[0]}</span></div>`).join("")}</div>`;
+    $("#mP").onclick = () => { const w = openDoc("التقرير الشهري");
+      fillDoc(w, "التقرير الشهري " + m, [reportPage({ key: "admin", title: `التقرير الشهري — ${mname}`, sub: `من ${dm(a)} إلى ${dm(b)}`, cols: ["البند", "العدد"], rows: items.map((x, i) => [x[0], vals[i]]) })]); };
+  }
+
+  // ================================================================ كارنيه الموظف (بطاقة تعريف للطباعة)
+  async function pageCards(params) {
+    if (!isAdmin()) { location.hash = "#/home"; return; }
+    document.title = "كارنيهات العاملين — نظام عمليات الموارد البشرية";
+    shell("#/cards", `<div class="card"><h2>طباعة كارنيه الموظف</h2><p class="hint">اختار موظف واحد أو جهة عمل كاملة، وبعدين «طباعة». كل صفحة A4 فيها 10 كارنيهات بمقاس البطاقة (8.6 × 5.4 سم) بالشعار والاسم والوظيفة وجهة العمل والرقم القومي، ومكان للصورة.</p>
+      <form id="cf" class="filters" style="grid-template-columns:2fr 2fr auto"><label>موظف (الاسم أو الرقم القومي)<input id="cq" autocomplete="off"><select id="cqs" size="5" style="display:none"></select></label>
+        <label>أو جهة عمل كاملة<input name="ent" list="cents"><datalist id="cents"></datalist></label><button class="btn gold">طباعة</button></form><div id="cl" class="hint"></div></div>`);
+    workEntities().then((l) => { $("#cents").innerHTML = (l || []).map((x) => `<option value="${esc(x)}">`).join(""); }).catch(() => {});
+    let picked = []; const qi = $("#cq"), sl = $("#cqs"); let t;
+    const show = () => { $("#cl").innerHTML = picked.length ? `المختارين: ${picked.map((e) => esc(e.full_name)).join("، ")} <a href="#" id="cclr">مسح</a>` : ""; const c = $("#cclr"); if (c) c.onclick = (e) => { e.preventDefault(); picked = []; show(); }; };
+    qi.oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
+      let qb = sb.from("employees").select("id,full_name,national_id,job_title,job_level,work_entity").eq("archived", false).limit(12);
+      qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+      const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 300); };
+    sl.onchange = () => { const e = sl._d[+sl.value]; if (!picked.find((x) => x.id === e.id)) picked.push(e); qi.value = ""; sl.style.display = "none"; show(); };
+    const pre = params.get("e");
+    if (pre) { const { data } = await sb.from("employees").select("id,full_name,national_id,job_title,job_level,work_entity").eq("id", pre).maybeSingle(); if (data) { picked = [data]; show(); } }
+    $("#cf").onsubmit = async (ev) => {
+      ev.preventDefault(); let list = picked.slice();
+      const ent = ev.target.ent.value.trim();
+      if (ent) list = list.concat(await fetchAll("employees", "id,full_name,national_id,job_title,job_level,work_entity", (q) => q.eq("archived", false).eq("service_status", "بالخدمة").eq("work_entity", ent)));
+      if (!list.length) return alertBox("اختار موظف أو جهة عمل.");
+      const w = openDoc("كارنيهات");
+      const card = (e) => `<div class="idc"><div class="idh"><img src="${LOGO()}"><div><b>جامعة العاصمة</b><br>الإدارة العامة لعمليات الموارد البشرية</div></div>
+        <div class="idb"><div class="idp">صورة</div><div class="idt"><b style="font-size:12pt">${esc(e.full_name)}</b><br>${esc(e.job_title || "")} ${esc(e.job_level || "")}<br>${esc(e.work_entity || "")}<br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi></div></div></div>`;
+      const css = `<style>.idsheet{display:grid;grid-template-columns:86mm 86mm;gap:6mm 8mm;justify-content:center}.idc{width:86mm;height:54mm;border:1.2pt solid #12365a;border-radius:3mm;overflow:hidden;font-family:Tahoma,Arial;font-size:9pt;background:#fff;page-break-inside:avoid}
+        .idh{background:#12365a;color:#fff;display:flex;gap:2mm;align-items:center;padding:1.5mm 3mm;font-size:8pt;line-height:1.35}.idh img{height:10mm;background:#fff;border-radius:2mm;padding:.5mm}
+        .idb{display:flex;gap:3mm;padding:3mm}.idp{width:20mm;height:25mm;border:1pt dashed #999;display:flex;align-items:center;justify-content:center;color:#999;flex:none}.idt{line-height:1.6}</style>`;
+      const pages = []; for (let i = 0; i < list.length; i += 10) pages.push(`<div class="pg"><div class="idsheet">${list.slice(i, i + 10).map(card).join("")}</div></div>`);
+      fillDoc(w, "كارنيهات العاملين", [css, ...pages]);
+    };
+  }
+
+  // ================================================================ سجل الدخول (مدير النظام)
+  async function pageLogins() {
+    if (!isAdmin()) { location.hash = "#/home"; return; }
+    const main = shell("#/admin", `<div class="card">${adminTabs("logins")}<h2>سجل دخول المستخدمين</h2><div id="lgx"><div class="empty">جاري التحميل…</div></div></div>`);
+    await staff();
+    const { data, error } = await sb.from("login_log").select("*").order("at", { ascending: false }).limit(300);
+    if (!document.body.contains(main)) return;
+    if (error) { $("#lgx").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    $("#lgx").innerHTML = data.length ? `<div class="table-wrap"><table><thead><tr><th>المستخدم</th><th>الوقت</th><th>الجهاز / المتصفح</th></tr></thead><tbody>
+      ${data.map((r) => `<tr><td>${esc(staffName(r.user_id))}</td><td>${new Date(r.at).toLocaleString("ar-EG")}</td><td class="hint">${esc((r.device || "").slice(0, 90))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">لسه مفيش دخول مسجل.</div>`;
+  }
+
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
     if (!m || !m.show()) { location.hash = "#/home"; return; }
@@ -2701,11 +3040,20 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     window.scrollTo(0, 0);
     if (path === "#/home" || path === "#" || path === "") return pageHome();
     if (path === "#/employees") return pageEmployees(params);
+    if (path === "#/dash") return pageDash();
+    if (path === "#/dq") return pageDQ(params);
+    if (path === "#/employee/new") return pageEmpForm(null);
+    const ee = path.match(/^#\/employee\/(\d+)\/edit$/);
+    if (ee) return pageEmpForm(ee[1]);
     const m = path.match(/^#\/employee\/(\d+)$/);
     if (m) return pageEmployee(m[1]);
     if (path === "#/password") return pagePassword();
     if (path === "#/admin") return pageAdminUsers();
     if (path === "#/admin/audit") return pageAdminAudit(params);
+    if (path === "#/admin/logins") return pageLogins();
+    if (path === "#/search") return pageSearch(params);
+    if (path === "#/monthly") return pageMonthly(params);
+    if (path === "#/cards") return pageCards(params);
     if (path === "#/sadir") return pageSadir(params);
     if (path === "#/inbox") return pageInbox();
     if (path === "#/msgs") return pageMsgs(params);
