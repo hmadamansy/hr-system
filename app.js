@@ -48,12 +48,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   });
 
   const ROLE_LABEL = { admin: "مدير النظام", leaves: "الإجازات", terminations: "إنهاء الخدمة", penalties: "الجزاءات",
-    promotions: "الترقيات", secondments: "الندب" };
+    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", viewer: "اطلاع فقط" };
   const state = { session: null, profile: null };
   const has = (r) => !!state.profile && (state.profile.roles.includes("admin") || state.profile.roles.includes(r));
   const isAdmin = () => has("admin");
-  const canRead = { leaves: () => has("leaves"), secondments: () => has("secondments"), terminations: () => has("terminations"),
-    promotions: () => has("promotions"), penalties: () => has("penalties") || has("promotions") };
+  const can = (r) => has(r) || has("viewer");  // يشوف (صاحب الدور أو اطلاع فقط)
+  const canRead = { leaves: () => can("leaves"), secondments: () => can("secondments"), terminations: () => can("terminations"),
+    promotions: () => can("promotions"), penalties: () => can("penalties") || has("promotions"), correspondence: () => can("correspondence") };
 
   // ---------------------------------------------------------------- الخروج التلقائي
   let idleTimer;
@@ -119,11 +120,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const MENU = [
     { href: "#/home", label: "الرئيسية", show: () => true },
     { href: "#/employees", label: "دليل العاملين", show: () => true },
-    { href: "#/leaves", label: "الإجازات", show: () => has("leaves") },
-    { href: "#/secondments", label: "الندب", show: () => has("secondments") },
-    { href: "#/penalties", label: "الجزاءات", show: () => has("penalties") },
-    { href: "#/promotions", label: "الترقيات", show: () => has("promotions") },
-    { href: "#/terminations", label: "إنهاء الخدمة", show: () => has("terminations") },
+    { href: "#/leaves", label: "الإجازات", show: () => can("leaves") },
+    { href: "#/secondments", label: "الندب", show: () => can("secondments") },
+    { href: "#/penalties", label: "الجزاءات", show: () => can("penalties") },
+    { href: "#/promotions", label: "الترقيات", show: () => can("promotions") },
+    { href: "#/terminations", label: "إنهاء الخدمة", show: () => can("terminations") },
+    { href: "#/sadir", label: "الصادر والوارد", show: () => can("correspondence") },
+    { href: "#/inbox", label: "موضوعاتي", show: () => true },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
 
@@ -140,7 +143,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
+    inboxBadge();
     return $("#main");
+  }
+
+  let inboxCache = { t: 0, n: 0, late: 0 };
+  async function inboxBadge() {
+    if (Date.now() - inboxCache.t > 60000) {
+      const { data } = await sb.from("v_my_topics").select("status,days_with_me");
+      const rows = (data || []).filter((r) => r.status === "ref");
+      inboxCache = { t: Date.now(), n: rows.length, late: rows.filter((r) => r.days_with_me >= 7).length };
+    }
+    const a = document.querySelector('.topbar a[href="#/inbox"]');
+    if (a && inboxCache.n && !a.querySelector(".badge")) a.insertAdjacentHTML("beforeend", ` <span class="badge" style="background:${inboxCache.late ? "#b42318" : "#d4b56a"};color:#fff">${inboxCache.n}</span>`);
   }
 
   // ---------------------------------------------------------------- الرئيسية
@@ -160,6 +175,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <div>${p.roles.map((r) => `<span class="badge">${ROLE_LABEL[r] || r}</span>`).join("")}</div>
         <form id="quickSearch"><input id="qs" placeholder="ابحث عن موظف بالاسم أو الرقم القومي أو الكود…"><button class="btn gold">بحث</button></form>
       </div>
+      <div id="homeAlert"></div>
       <div class="stats" id="stats"><div class="stat"><span>جاري حساب الإحصائيات…</span></div></div>
       <div class="tiles" id="tiles"></div>`);
     $("#quickSearch").addEventListener("submit", (e) => { e.preventDefault(); location.hash = "#/employees?q=" + encodeURIComponent($("#qs").value.trim()); });
@@ -173,11 +189,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (canRead.secondments()) cards.push(["ندب ساري اليوم", countOf("secondments", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t)), "#/secondments"]);
     if (canRead.penalties()) cards.push(["جزاءات سارية", countOf("penalties", (q) => q.eq("archived", false).eq("status", "ساري")), "#/penalties"]);
     if (canRead.terminations()) cards.push(["قرارات إنهاء خدمة", countOf("terminations", (q) => q.eq("archived", false)), "#/terminations"]);
+    inboxCache.t = 0; inboxBadge().then(() => {
+      const el = $("#homeAlert"); if (!el || !inboxCache.n) return;
+      el.innerHTML = `<a class="msg" href="#/inbox" style="display:block;text-decoration:none;background:${inboxCache.late ? "#fff1f0" : "#fffaeb"};border:1px solid ${inboxCache.late ? "#f04438" : "#f5b971"};color:#5a1d00">
+        📨 عندك <b>${inboxCache.n}</b> موضوع محال ليك مستني إجراء${inboxCache.late ? ` — منهم <b>${inboxCache.late}</b> بقالهم أكتر من 7 أيام ⚠` : ""}. اضغط هنا لعرضهم.</a>`;
+    });
     const vals = await Promise.all(cards.map((c) => c[1]));
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : "تسجيل وتعديل وأرشفة " + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -286,10 +307,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["السلطة", "authority"]] },
     { key: "terminations", title: "إنهاء الخدمة", order: "termination_date", cols: [["السبب", "termination_type"], ["تاريخ الإنهاء", "termination_date", "date"],
       ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["السلطة", "authority"], ["ملاحظات", "notes"]] },
+    { key: "topics", read: "correspondence", title: "الصادر والوارد", order: "reg_date", cols: [["النوع", "direction"], ["الرقم", "reg_no"], ["التاريخ", "reg_date", "date"],
+      ["الموضوع", "subject"], ["الجهة", "party"], ["الحالة", "status", "tstat"], ["عند", "current_target"]] },
   ];
 
   function cell(v, kind) {
     if (v === null || v === undefined || v === "") return "";
+    if (kind === "tstat") return stBadge(v);
     if (kind === "date") return `<span class="num">${dmy(v)}</span>`;
     if (kind === "num") return `<span class="num">${esc(v)}</span>`;
     return esc(v);
@@ -328,7 +352,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div>
       <div id="sections"></div>`;
 
-    const visible = SECTIONS.filter((s) => canRead[s.key]());
+    const visible = SECTIONS.filter((s) => canRead[s.read || s.key]());
     const results = await Promise.all(visible.map((s) =>
       sb.from(s.key).select("*").eq("employee_id", id).eq("archived", false).order(s.order, { ascending: false, nullsFirst: false })));
     const decs = await sb.from("decision_employees").select("decision_id, decisions(id,category,title,decision_number,decision_date,file_path)").eq("employee_id", id);
@@ -1018,9 +1042,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           ${g.rows.slice(0, 300).map((r, i) => `<tr><td><a href="#/employee/${r.employee_id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td><td class="num">${esc(r.employees.national_id || "")}</td>
             ${A.cols(r).map((v) => `<td>${v ?? ""}</td>`).join("")}<td class="no-print" style="white-space:nowrap">
             ${A.renew && r.end_date ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">${key === "leaves" ? "مذكرة وقرار تجديد" : "قرار تجديد"}</button>` : ""}
-            ${g.erase ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="mark">تسجيل المحو</button>` : ""}
-            ${g.promote ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button> <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الترقية</button>` : ""}
-            ${g.retire ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button> <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الإنهاء</button>` : ""}
+            ${g.erase && has(key) ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="mark">تسجيل المحو</button>` : ""}
+            ${g.promote ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button>${has(key) ? ` <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الترقية</button>` : ""}` : ""}
+            ${g.retire ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button>${has(key) ? ` <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الإنهاء</button>` : ""}` : ""}
             </td></tr>`).join("")}</tbody></table>${g.rows.length > 300 ? `<p class="hint">ظاهر أول 300، والكشف فيه الكل.</p>` : ""}</div>` : `<p class="hint">لا يوجد. ✓</p>`}
       </div>`).join("");
     box.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", async () => {
@@ -1222,15 +1246,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   async function pageRole(key, params) {
     const cfg = ROLE_SCREENS[key];
-    if (!has(key)) { location.hash = "#/home"; return; }
+    if (!can(key)) { location.hash = "#/home"; return; }
     document.title = cfg.title + " — نظام عمليات الموارد البشرية";
-    const tab = params.get("t") || "list";
+    const tab = params.get("t") || "list", ro = !has(key);
     const tabLink = (t) => { const u = new URLSearchParams(params); u.set("t", t); u.delete("p"); return `#/${key}?` + u; };
     const main = shell("#/" + key, `
-      <div class="card"><div class="emp-head"><h2>${cfg.title}</h2><button class="btn gold no-print" id="addBtn">+ تسجيل ${cfg.single}</button></div>
+      <div class="card"><div class="emp-head"><h2>${cfg.title}${ro ? ' <span class="badge">اطلاع فقط</span>' : ""}</h2>${ro ? "" : `<button class="btn gold no-print" id="addBtn">+ تسجيل ${cfg.single}</button>`}</div>
         <div class="tabs no-print">${TABS.map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${tabLink(t)}">${l}${t === "alerts" ? ' <span class="badge" id="alCount" style="display:none"></span>' : ""}</a>`).join("")}</div>
         <div id="formBox"></div><div id="tabBox"></div></div>`);
-    $("#addBtn").addEventListener("click", () => openForm(key, null, () => { delete cache[key]; route(); }));
+    if (!ro) $("#addBtn").addEventListener("click", () => openForm(key, null, () => { delete cache[key]; route(); }));
     // عدد التنبيهات على التبويب
     computeAlerts(key).then((A) => {
       const n = A.groups.filter((g) => !/noend|unk|inc|m6/.test(g.id)).reduce((s, g) => s + g.rows.length, 0), el = $("#alCount");
@@ -1270,7 +1294,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     lb.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
       ${data.map((r, i) => `<tr><td><a href="#/employee/${r.employees.id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td>
         <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${cell(r[k], kind)}</td>`).join("")}
-        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button> <button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button></td></tr>`).join("")}
+        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button>${ro ? "" : ` <button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button>`}</td></tr>`).join("")}
       </tbody></table></div>
       <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} سجل</span>
         <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
@@ -1342,6 +1366,385 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
   // ---------------------------------------------------------------- شاشات قيد الإنشاء
+
+  // ================================================================ الصادر والوارد وخط سير الموضوعات
+  HEAD_DEF.sadir = "الإدارة العامة لعمليات الموارد البشرية\nالمكتب الفني للمدير العام";
+  const S_AUTHS = ["المدير العام", "رئيس الإدارة المركزية", "أمين الجامعة", "نائب رئيس الجامعة لشئون التعليم والطلاب", "نائب رئيس الجامعة لشئون الدراسات العليا والبحوث", "رئيس الجامعة"];
+  const S_CATS = ["الموارد البشرية", "أعضاء هيئة التدريس"];
+  const S_KINDS = ["ترقيات", "تعيينات", "إجازات", "نقل وندب وإعارة", "إنهاء خدمة ومعاشات", "جزاءات وتحقيقات", "شئون مالية", "إفادات وشهادات", "تظلمات وشكاوى", "أخرى"];
+  const S_ACTS = { refer: ["إحالة إلى", "to"], present: ["عرض على", "auth"], approve: ["اعتماد", "auth"], ret: ["رجع للتعديل من", "auth"], resub: ["أُعيد العرض بعد التعديل على", "auth"],
+    reject: ["لم تتم الموافقة من", "auth"], issue: ["صدر إلى", "to"], done: ["تم الانتهاء والحفظ", ""], reply: ["رد الموظف المختص", ""], note: ["ملاحظة", ""] };
+  const S_STAT = { new: ["جديد", "#475467"], ref: ["محال", "#175cd3"], pres: ["معروض – في انتظار الاعتماد", "#b54708"], app: ["معتمد", "#067647"], ret: ["مرتجع للتعديل", "#b42318"],
+    rej: ["لم تتم الموافقة", "#912018"], iss: ["صدر", "#0e7090"], done: ["تم الانتهاء", "#344054"], rep: ["رد الموظف", "#6941c6"] };
+  const S_OPEN = ["new", "ref", "pres", "ret", "rep"];
+  const LATE = 7;
+  const stBadge = (s) => `<span class="badge" style="background:${(S_STAT[s] || ["", "#667085"])[1]};color:#fff">${(S_STAT[s] || [s])[0]}</span>`;
+  const daysSince = (ts) => ts ? Math.floor((Date.now() - new Date(ts).getTime()) / 864e5) : 0;
+  let staffCache = null;
+  async function staff() {
+    if (staffCache) return staffCache;
+    const { data } = await sb.rpc("list_staff"); staffCache = data || []; return staffCache;
+  }
+  const staffName = (id) => ((staffCache || []).find((s) => s.id === id) || {}).display_name || "";
+  const canSadir = () => has("correspondence");
+
+  async function uploadTopicFiles(topicId, files, sheet) {
+    const out = [];
+    for (const [i, f] of [...files].entries()) {
+      const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = sheet ? `sheets/${sheet.date}/${Date.now()}-${i}.${ext}` : `${topicId}/${Date.now()}-${i}.${ext}`;
+      const up = await sb.storage.from("topics").upload(path, f, { contentType: f.type });
+      if (up.error) throw new Error(`${f.name}: ${up.error.message}`);
+      const rec = { topic_id: sheet ? null : topicId, file_path: path, file_name: f.name };
+      if (sheet) Object.assign(rec, { sheet_date: sheet.date, sheet_cat: sheet.cat });
+      const ins = await sb.from("topic_files").insert(rec);
+      if (ins.error) throw new Error(ins.error.message);
+      out.push(path);
+    }
+    return out;
+  }
+  async function signedUrl(path) { const { data } = await sb.storage.from("topics").createSignedUrl(path, 900); return data && data.signedUrl; }
+
+  // ---------- الشاشة الرئيسية للصادر والوارد
+  const S_TABS = [["list", "السجل"], ["new", "قيد موضوع"], ["alerts", "المتأخرة"], ["sheet", "كشف التسليم"], ["archive", "الكشوف الموقعة"], ["stats", "الإحصائيات"]];
+  async function pageSadir(params) {
+    if (!can("correspondence")) { location.hash = "#/home"; return; }
+    document.title = "الصادر والوارد — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "list";
+    const tabs = S_TABS.filter(([t]) => canSadir() || !["new", "archive"].includes(t) || t === "archive");
+    shell("#/sadir", `<div class="card"><div class="emp-head"><h2>الصادر والوارد وخط سير الموضوعات</h2>${canSadir() ? `<a class="btn gold no-print" href="#/sadir?t=new">+ قيد موضوع</a>` : ""}</div>
+      <div class="tabs no-print">${tabs.filter(([t]) => canSadir() || t !== "new").map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/sadir?t=${t}">${l}${t === "alerts" ? ' <span class="badge" id="sLate" style="display:none"></span>' : ""}</a>`).join("")}</div>
+      <div id="sBox"></div></div>`);
+    await staff();
+    sadirLate().then((g) => { const n = g.reduce((s, x) => s + x.rows.length, 0), el = $("#sLate"); if (el && n) { el.textContent = n.toLocaleString("ar-EG"); el.style.display = ""; } }).catch(() => {});
+    const box = $("#sBox");
+    if (tab === "new" && canSadir()) return topicForm(box, null);
+    if (tab === "alerts") return sadirAlerts(box);
+    if (tab === "sheet") return sadirSheet(box);
+    if (tab === "archive") return sadirArchive(box);
+    if (tab === "stats") return sadirStats(box);
+    return sadirList(box, params);
+  }
+
+  function sadirQuery(qb, f) {
+    if (f.dir) qb = qb.eq("direction", f.dir);
+    if (f.st === "open") qb = qb.in("status", S_OPEN); else if (f.st) qb = qb.eq("status", f.st);
+    if (f.cat) qb = qb.eq("category", f.cat);
+    if (f.kind) qb = qb.eq("kind", f.kind);
+    if (f.from) qb = qb.gte("reg_date", f.from);
+    if (f.to) qb = qb.lte("reg_date", f.to);
+    if (f.late) qb = qb.in("status", S_OPEN).lt("last_action_at", new Date(Date.now() - LATE * 864e5).toISOString());
+    const q = toEn(f.q || "").trim().replace(/[%,()]/g, "");
+    if (q) qb = qb.or(`subject.ilike.%${q}%,person_name.ilike.%${q}%,reg_no.ilike.%${q}%,party.ilike.%${q}%,person_nid.ilike.%${q}%`);
+    return qb.eq("archived", false);
+  }
+  const topicRow = (r) => [r.direction, r.reg_no || "", dm(r.reg_date), r.person_name || "", r.subject, r.party || "", (S_STAT[r.status] || [r.status])[0], r.current_target || "", staffName(r.assigned_to)];
+  const TOPIC_HEADS = ["النوع", "رقم الوارد/الصادر", "التاريخ", "صاحب الشأن", "الموضوع", "الجهة", "الحالة", "عند", "الموظف المختص"];
+
+  async function sadirList(box, params) {
+    const f = Object.fromEntries(["q", "dir", "st", "cat", "kind", "from", "to", "late"].map((k) => [k, params.get(k) || ""]));
+    const pg = Math.max(0, +params.get("p") || 0), PER = 50;
+    const opt = (arr, v) => arr.map((o) => Array.isArray(o) ? `<option value="${o[0]}" ${o[0] === v ? "selected" : ""}>${o[1]}</option>` : `<option ${o === v ? "selected" : ""}>${o}</option>`).join("");
+    box.innerHTML = `<form id="sf" class="filters" style="grid-template-columns:2fr repeat(4,1fr)">
+        <label>بحث (الموضوع، صاحب الشأن، الرقم، الجهة)<input name="q" value="${esc(f.q)}"></label>
+        <label>النوع<select name="dir"><option value="">الكل</option>${opt(["وارد", "صادر", "متابعة"], f.dir)}</select></label>
+        <label>الحالة<select name="st"><option value="">الكل</option><option value="open" ${f.st === "open" ? "selected" : ""}>مفتوح (لم ينته)</option>${opt(Object.entries(S_STAT).map(([k, v]) => [k, v[0]]), f.st)}</select></label>
+        <label>الفئة<select name="cat"><option value="">الكل</option>${opt(S_CATS, f.cat)}</select></label>
+        <label>التصنيف<select name="kind"><option value="">الكل</option>${opt(S_KINDS, f.kind)}</select></label>
+        <label>من تاريخ<input type="date" name="from" value="${f.from}"></label><label>إلى تاريخ<input type="date" name="to" value="${f.to}"></label>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="late" value="1" ${f.late ? "checked" : ""}> المتأخر فقط (${LATE} أيام بدون إجراء)</label>
+        <button class="btn">عرض</button></form>
+      <div class="no-print" style="margin:4px 0 10px">تصدير: <button class="btn light" data-x="pdf">PDF / طباعة</button> <button class="btn light" data-x="csv">Excel</button></div>
+      <div id="sl"><div class="empty">جاري التحميل…</div></div>`;
+    $("#sf").addEventListener("submit", (e) => { e.preventDefault(); const u = new URLSearchParams(new FormData(e.target)); [...u.keys()].forEach((k) => { if (!u.get(k)) u.delete(k); }); location.hash = "#/sadir?" + u; });
+    box.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", async () => {
+      const w = b.dataset.x === "pdf" ? openDoc("الصادر والوارد") : null;
+      try {
+        const rows = await fetchAll("topics", "*", (q) => sadirQuery(q, f));
+        if (!w) return downloadCsv("الصادر والوارد", TOPIC_HEADS, rows.map(topicRow));
+        fillDoc(w, "سجل الصادر والوارد", [reportPage({ key: "sadir", title: "سجل الصادر والوارد", sub: `حتى ${dm(today())}`, cols: TOPIC_HEADS, rows: rows.map(topicRow) })], { landscape: true });
+      } catch (err) { alertBox(err.message); }
+    }));
+    const { data, error, count } = await sadirQuery(sb.from("topics").select("*", { count: "exact" }), f).order("reg_date", { ascending: false }).order("id", { ascending: false }).range(pg * PER, pg * PER + PER - 1);
+    const sl = $("#sl"); if (!sl) return;
+    if (error) { sl.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    if (!data.length) { sl.innerHTML = `<div class="empty">لا توجد موضوعات.</div>`; return; }
+    const link = (p) => { const u = new URLSearchParams(params); u.set("p", p); return "#/sadir?" + u; };
+    sl.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الرقم والتاريخ</th><th>صاحب الشأن</th><th>الموضوع</th><th>الحالة</th><th>عند</th><th>آخر إجراء</th></tr></thead><tbody>
+      ${data.map((r) => { const late = S_OPEN.includes(r.status) && daysSince(r.last_action_at) >= LATE; return `<tr style="${late ? "background:#fff4f2" : ""}">
+        <td><a href="#/topic/${r.id}"><b>${esc(r.direction)} ${esc(r.reg_no || "")}</b></a><div class="hint">${dmy(r.reg_date)}</div></td>
+        <td>${r.employee_id ? `<a href="#/employee/${r.employee_id}">${esc(r.person_name || "")}</a>` : esc(r.person_name || "")}<div class="hint">${esc(r.person_unit || "")}</div></td>
+        <td><a href="#/topic/${r.id}">${esc(r.subject)}</a>${r.priority !== "عادي" ? ` <span class="badge bad">${r.priority}</span>` : ""}<div class="hint">${esc(r.party || "")} — ${esc(r.category)}</div></td>
+        <td>${stBadge(r.status)}</td><td>${esc(r.current_target || "")}${r.assigned_to ? `<div class="hint">👤 ${esc(staffName(r.assigned_to))}</div>` : ""}</td>
+        <td>${late ? `<b style="color:#b42318">من ${daysSince(r.last_action_at)} يوم</b>` : `من ${daysSince(r.last_action_at)} يوم`}</td></tr>`; }).join("")}</tbody></table></div>
+      <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} موضوع</span><span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
+  }
+
+  // ---------- قيد / تعديل موضوع
+  async function topicForm(box, t) {
+    const st = await staff();
+    const v = (k, d = "") => esc(t ? t[k] ?? d : d);
+    const sel = (name, arr, cur) => `<select name="${name}">${arr.map((o) => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+    box.innerHTML = `<form id="tf" class="card" style="padding:16px 18px;background:#fbf8ee;border-color:var(--gold)"><h3 style="margin-top:0">${t ? "تعديل بيانات الموضوع" : "قيد موضوع جديد"}</h3><div id="tmsg"></div>
+      <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        <label>النوع${sel("direction", ["وارد", "صادر", "متابعة"], t ? t.direction : "وارد")}</label>
+        <label>رقم الوارد / الصادر<input name="reg_no" value="${v("reg_no")}"></label>
+        <label>التاريخ<input type="date" name="reg_date" value="${v("reg_date", today())}" required></label>
+        <label>الجهة الوارد منها / المرسل إليها<input name="party" value="${v("party")}" list="dlParty"><datalist id="dlParty">${S_AUTHS.map((a) => `<option value="${a}">`).join("")}</datalist></label>
+        <label>رقم الجهة<input name="ext_no" value="${v("ext_no")}"></label><label>تاريخ الجهة<input type="date" name="ext_date" value="${v("ext_date")}"></label>
+        <label style="grid-column:span 2">صاحب الشأن (اختار من العاملين أو اكتب الاسم بحرية)<input id="tp" name="person_name" autocomplete="off" value="${v("person_name")}"><select id="tps" size="5" style="display:none"></select></label>
+        <label>الرقم القومي<input name="person_nid" value="${v("person_nid")}"></label>
+        <label>الوظيفة / الدرجة<input name="person_pos" value="${v("person_pos")}"></label><label>جهة العمل<input name="person_unit" value="${v("person_unit")}"></label>
+        <label>الفئة${sel("category", S_CATS, t ? t.category : "الموارد البشرية")}</label>
+        <label>التصنيف<input name="kind" list="dlKind" value="${v("kind")}"><datalist id="dlKind">${S_KINDS.map((a) => `<option value="${a}">`).join("")}</datalist></label>
+        <label>الأولوية${sel("priority", ["عادي", "عاجل", "عاجل جدًا"], t ? t.priority : "عادي")}</label>
+        <label style="grid-column:1/-1">الموضوع<input name="subject" value="${v("subject")}" required></label>
+        <label style="grid-column:1/-1">ملاحظات<input name="notes" value="${v("notes")}"></label>
+        ${t ? "" : `<label>إحالة فورية لموظف مختص (اختياري)<select name="assign"><option value="">—</option>${st.map((s) => `<option value="${s.id}">${esc(s.display_name)} (${s.roles.map((r) => ROLE_LABEL[r] || r).join("، ")})</option>`).join("")}</select></label>
+        <label style="grid-column:span 2">صور الموضوع (PDF أو صور، ممكن أكتر من ملف)<input type="file" name="files" multiple accept="application/pdf,image/*"></label>`}
+      </div><button class="btn">حفظ</button> ${t ? `<a class="btn light" href="#/topic/${t.id}">إلغاء</a>` : ""}</form>`;
+    let empId = t ? t.employee_id : null, timer;
+    const qi = $("#tp"), sl = $("#tps"), form = $("#tf");
+    qi.addEventListener("input", () => {
+      empId = null; clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const q = toEn(qi.value).trim(); if (q.length < 3) { sl.style.display = "none"; return; }
+        let qb = sb.from("employees").select("id,full_name,national_id,job_title,job_level,work_entity").eq("archived", false).limit(12);
+        qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+        const { data } = await qb; sl._d = data || [];
+        sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join("");
+        sl.style.display = sl._d.length ? "" : "none";
+      }, 300);
+    });
+    sl.addEventListener("change", () => {
+      const e = sl._d[+sl.value]; empId = e.id; sl.style.display = "none";
+      qi.value = e.full_name; form.person_nid.value = e.national_id || ""; form.person_pos.value = [e.job_title, e.job_level].filter(Boolean).join(" — "); form.person_unit.value = e.work_entity || "";
+    });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const msg = $("#tmsg"), rec = {};
+      ["direction", "reg_no", "reg_date", "party", "ext_no", "ext_date", "person_name", "person_nid", "person_pos", "person_unit", "category", "kind", "priority", "subject", "notes"]
+        .forEach((k) => { const x = form[k].value.trim(); rec[k] = x === "" ? null : x; });
+      rec.employee_id = empId;
+      if (!rec.reg_no && !t) {
+        const yr = (rec.reg_date || today()).slice(0, 4);
+        const { count } = await sb.from("topics").select("id", { count: "exact", head: true }).eq("direction", rec.direction).gte("reg_date", `${yr}-01-01`).lte("reg_date", `${yr}-12-31`);
+        rec.reg_no = String((count || 0) + 1);
+      }
+      msg.innerHTML = `<div class="msg">جاري الحفظ…</div>`;
+      if (t) {
+        const { error } = await sb.from("topics").update(rec).eq("id", t.id);
+        if (error) { msg.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+        location.hash = `#/topic/${t.id}`; return;
+      }
+      const { data, error } = await sb.from("topics").insert(rec).select("id").single();
+      if (error) { msg.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+      try {
+        if (form.assign.value) await sb.from("topic_actions").insert({ topic_id: data.id, act: "refer", target: staffName(form.assign.value), target_user: form.assign.value });
+        if (form.files.files.length) await uploadTopicFiles(data.id, form.files.files);
+      } catch (err) { alertBox("الموضوع اتحفظ، لكن: " + err.message); }
+      location.hash = `#/topic/${data.id}`;
+    });
+  }
+
+  // ---------- صفحة الموضوع: البيانات + خط السير + الصور + إجراء جديد
+  async function pageTopic(id) {
+    const main = shell(can("correspondence") ? "#/sadir" : "#/inbox", `<div class="card"><div class="empty">جاري التحميل…</div></div>`);
+    await staff();
+    const [{ data: t, error }, { data: acts }, { data: files }] = await Promise.all([
+      sb.from("topics").select("*").eq("id", id).maybeSingle(),
+      sb.from("topic_actions").select("*").eq("topic_id", id).order("at"),
+      sb.from("topic_files").select("*").eq("topic_id", id).order("id")]);
+    if (!document.body.contains(main)) return;
+    if (error || !t) { main.innerHTML = `<div class="card"><div class="msg err">الموضوع غير موجود أو مش متاح ليك.</div></div>`; return; }
+    document.title = `${t.direction} ${t.reg_no || ""} — ${t.subject}`;
+    const mine = t.assigned_to === state.session?.user?.id || t.assigned_to === state.profile.id;
+    const office = canSadir();
+    const late = S_OPEN.includes(t.status) && daysSince(t.last_action_at) >= LATE;
+    const actOpts = office ? Object.entries(S_ACTS).filter(([k]) => k !== "reply") : Object.entries(S_ACTS).filter(([k]) => ["reply", "done", "note"].includes(k));
+    main.innerHTML = `<div class="card">
+      <div class="emp-head"><div><h2 style="margin:0">${esc(t.direction)} رقم ${esc(t.reg_no || "—")} بتاريخ ${dmy(t.reg_date)}</h2><div style="margin-top:6px">${stBadge(t.status)} ${t.priority !== "عادي" ? `<span class="badge bad">${t.priority}</span>` : ""}
+        ${late ? `<span class="badge bad">متأخر: ${daysSince(t.last_action_at)} يوم بدون إجراء</span>` : ""}</div></div>
+        <span class="no-print">${office ? `<button class="btn light" id="tEdit">تعديل البيانات</button> ` : ""}<a class="btn light" href="${office || can("correspondence") ? "#/sadir" : "#/inbox"}">رجوع</a></span></div>
+      <div id="tEditBox"></div>
+      <div class="table-wrap"><table><tbody>
+        <tr><th>الموضوع</th><td colspan="3"><b>${esc(t.subject)}</b></td></tr>
+        <tr><th>صاحب الشأن</th><td>${t.employee_id ? `<a href="#/employee/${t.employee_id}">${esc(t.person_name || "")}</a>` : esc(t.person_name || "—")}</td><th>الرقم القومي</th><td class="num">${esc(t.person_nid || "")}</td></tr>
+        <tr><th>الوظيفة</th><td>${esc(t.person_pos || "")}</td><th>جهة العمل</th><td>${esc(t.person_unit || "")}</td></tr>
+        <tr><th>الجهة</th><td>${esc(t.party || "")}</td><th>رقم وتاريخ الجهة</th><td>${esc(t.ext_no || "")} ${dmy(t.ext_date)}</td></tr>
+        <tr><th>الفئة / التصنيف</th><td>${esc(t.category)} — ${esc(t.kind || "")}</td><th>عند / المختص</th><td>${esc(t.current_target || "—")}${t.assigned_to ? ` — 👤 ${esc(staffName(t.assigned_to))}` : ""}</td></tr>
+        ${t.notes ? `<tr><th>ملاحظات</th><td colspan="3">${esc(t.notes)}</td></tr>` : ""}
+      </tbody></table></div></div>
+      <div class="card"><h3>خط سير الموضوع</h3>${(acts || []).length ? `<ol class="timeline">${acts.map((a) => `<li><b>${S_ACTS[a.act] ? S_ACTS[a.act][0] : a.act}</b> ${esc(a.target || "")}
+        <span class="hint">— ${dmy(a.act_date)} — بواسطة ${esc(staffName(a.by_user) || "")}</span>${a.notes ? `<div>${esc(a.notes)}</div>` : ""}</li>`).join("")}</ol>` : `<p class="hint">لم يُتخذ أي إجراء بعد.</p>`}
+        ${office || mine ? `<form id="af" class="filters no-print" style="grid-template-columns:1.2fr 1.6fr 1fr;margin-top:12px;background:#f6f8fb;padding:12px;border-radius:10px">
+          <label>الإجراء<select name="act">${actOpts.map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("")}</select></label>
+          <label id="aTargetW">إلى / من<input name="target" list="dlAuth"><datalist id="dlAuth">${S_AUTHS.map((a) => `<option value="${a}">`).join("")}</datalist>
+            <select name="target_user" style="display:none"><option value="">— اختار موظف مختص (اختياري) —</option>${(staffCache || []).map((s) => `<option value="${s.id}">${esc(s.display_name)}</option>`).join("")}</select></label>
+          <label>التاريخ<input type="date" name="act_date" value="${today()}"></label>
+          <label style="grid-column:1/-1">ملاحظات<input name="notes" placeholder="${mine && !office ? "اكتب اللي اتعمل في الموضوع" : ""}"></label>
+          <button class="btn">تسجيل الإجراء</button></form>` : ""}</div>
+      <div class="card"><h3>صور ومرفقات الموضوع</h3><div id="tFiles">${(files || []).length ? files.map((f) => `<button class="btn light" data-p="${esc(f.file_path)}">📎 ${esc(f.file_name || f.file_path)}</button>`).join(" ") : `<p class="hint">لا توجد مرفقات.</p>`}</div>
+        ${office || mine ? `<form id="ff" class="no-print" style="margin-top:10px"><input type="file" name="files" multiple accept="application/pdf,image/*"> <button class="btn light">رفع</button></form>` : ""}</div>`;
+    main.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", async () => { const u = await signedUrl(b.dataset.p); if (u) window.open(u, "_blank"); else alertBox("تعذّر فتح الملف."); }));
+    const te = $("#tEdit"); if (te) te.onclick = () => topicForm($("#tEditBox"), t);
+    const af = $("#af");
+    if (af) {
+      const sync = () => {
+        const need = (S_ACTS[af.act.value] || [])[1];
+        $("#aTargetW").style.display = need ? "" : "none";
+        af.target_user.style.display = af.act.value === "refer" ? "" : "none";
+      };
+      af.act.addEventListener("change", sync); sync();
+      af.target_user.addEventListener("change", () => { if (af.target_user.value) af.target.value = staffName(af.target_user.value); });
+      af.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const need = (S_ACTS[af.act.value] || [])[1];
+        if (need && !af.target.value.trim()) return alertBox("اكتب الجهة أو صاحب السلطة أو اختار الموظف.");
+        const rec = { topic_id: t.id, act: af.act.value, target: need ? af.target.value.trim() : null, target_user: af.act.value === "refer" && af.target_user.value ? af.target_user.value : null,
+          act_date: af.act_date.value || today(), notes: af.notes.value.trim() || null, by_user: state.profile.id };
+        const { error: e2 } = await sb.from("topic_actions").insert(rec);
+        if (e2) return alertBox("تعذّر التسجيل: " + e2.message);
+        route();
+      });
+    }
+    const ff = $("#ff");
+    if (ff) ff.addEventListener("submit", async (e) => {
+      e.preventDefault(); if (!ff.files.files.length) return;
+      try { await uploadTopicFiles(t.id, ff.files.files); route(); } catch (err) { alertBox("تعذّر الرفع: " + err.message); }
+    });
+  }
+
+  // ---------- المتأخرة
+  async function sadirLate() {
+    const lim = new Date(Date.now() - LATE * 864e5).toISOString();
+    const rows = await fetchAll("topics", "*", (q) => q.eq("archived", false).in("status", S_OPEN).lt("last_action_at", lim));
+    return [
+      { label: `عند موظف مختص ولم يرد من أكتر من ${LATE} أيام`, color: "#b42318", rows: rows.filter((r) => r.status === "ref" && r.assigned_to) },
+      { label: `معروضة في انتظار الاعتماد من أكتر من ${LATE} أيام`, color: "#b54708", rows: rows.filter((r) => r.status === "pres") },
+      { label: "مرتجعة للتعديل ولم يُعاد عرضها", color: "#912018", rows: rows.filter((r) => r.status === "ret") },
+      { label: "رد الموظف المختص ولم يُتخذ إجراء بعدها", color: "#6941c6", rows: rows.filter((r) => r.status === "rep") },
+      { label: "جديدة أو محالة لجهة بدون أي إجراء", color: "#475467", rows: rows.filter((r) => r.status === "new" || (r.status === "ref" && !r.assigned_to)) },
+    ];
+  }
+  async function sadirAlerts(box) {
+    box.innerHTML = `<div class="empty">جاري الحساب…</div>`;
+    let G; try { G = await sadirLate(); } catch (err) { box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    box.innerHTML = G.map((g, gi) => `<div class="card" style="border-right:5px solid ${g.color};padding:12px 16px">
+      <div class="emp-head"><h3 style="color:${g.color};margin:0">${g.label} <span class="badge" style="background:${g.color};color:#fff">${g.rows.length.toLocaleString("ar-EG")}</span></h3>
+      ${g.rows.length ? `<span class="no-print"><button class="btn light" data-g="${gi}" data-x="pdf">كشف PDF/Word</button> <button class="btn light" data-g="${gi}" data-x="csv">Excel</button></span>` : ""}</div>
+      ${g.rows.length ? `<div class="table-wrap"><table><thead><tr><th>الرقم</th><th>صاحب الشأن</th><th>الموضوع</th><th>عند</th><th>من</th></tr></thead><tbody>
+        ${g.rows.map((r) => `<tr><td><a href="#/topic/${r.id}">${esc(r.direction)} ${esc(r.reg_no || "")}</a><div class="hint">${dmy(r.reg_date)}</div></td><td>${esc(r.person_name || "")}</td>
+          <td><a href="#/topic/${r.id}">${esc(r.subject)}</a></td><td>${esc(r.current_target || "")}${r.assigned_to ? `<div class="hint">👤 ${esc(staffName(r.assigned_to))}</div>` : ""}</td>
+          <td><b style="color:#b42318">${daysSince(r.last_action_at)} يوم</b></td></tr>`).join("")}</tbody></table></div>` : `<p class="hint">لا يوجد. ✓</p>`}</div>`).join("");
+    box.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => {
+      const g = G[+b.dataset.g], rows = g.rows.map((r) => [...topicRow(r), daysSince(r.last_action_at) + " يوم"]), heads = [...TOPIC_HEADS, "بدون إجراء"];
+      if (b.dataset.x === "csv") return downloadCsv("الموضوعات المتأخرة", heads, rows);
+      const w = openDoc("المتأخرة"); fillDoc(w, "الموضوعات المتأخرة", [reportPage({ key: "sadir", title: g.label, sub: `حتى ${dm(today())}`, cols: heads, rows })], { landscape: true });
+    }));
+  }
+
+  // ---------- كشف التسليم اليومي
+  function sadirSheet(box) {
+    box.innerHTML = `<form id="kf" class="filters" style="grid-template-columns:1fr 1fr 2fr auto">
+      <label>اليوم<input type="date" name="date" value="${today()}"></label>
+      <label>الفئة<select name="cat">${S_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+      <label>المحتوى<select name="mode"><option value="day">الموضوعات المقيدة في اليوم</option><option value="act">الموضوعات اللي اتعمل فيها إجراء في اليوم</option>
+        <option value="retday">المرتجعة للتعديل في اليوم</option><option value="retall">كل المرتجعة للتعديل حاليًا</option></select></label>
+      <button class="btn">تجهيز الكشف</button></form><p class="hint">الكشف فيه عمود فاضي لاسم مستلم الموضوع وتوقيعه. بعد التوقيع صوّره وارفعه من تبويب «الكشوف الموقعة».</p>`;
+    $("#kf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.target, d = f.date.value, cat = f.cat.value, mode = f.mode.value;
+      const w = openDoc("كشف تسليم");
+      try {
+        let rows;
+        if (mode === "day") rows = await fetchAll("topics", "*", (q) => q.eq("archived", false).eq("category", cat).eq("reg_date", d));
+        else if (mode === "retall") rows = await fetchAll("topics", "*", (q) => q.eq("archived", false).eq("category", cat).eq("status", "ret"));
+        else {
+          const acts = await fetchAll("topic_actions", "topic_id,act", (q) => { q = q.eq("act_date", d); return mode === "retday" ? q.eq("act", "ret") : q; });
+          const ids = [...new Set(acts.map((a) => a.topic_id))];
+          rows = ids.length ? (await sb.from("topics").select("*").in("id", ids.slice(0, 900)).eq("category", cat).eq("archived", false)).data || [] : [];
+        }
+        const title = { day: "المقيدة", act: "المتداولة", retday: "المرتجعة للتعديل", retall: "المرتجعة للتعديل" }[mode];
+        const heads = ["رقم الوارد", "تاريخ الوارد", "صاحب الشأن", "الموضوع", "آخر إجراء / عند", "اسم مستلم الموضوع", "التوقيع"];
+        const data = rows.map((r) => [r.reg_no || "", dm(r.reg_date), r.person_name || "", r.subject, `${(S_STAT[r.status] || [r.status])[0]} ${r.current_target ? "— " + r.current_target : ""}`, "", ""]);
+        fillDoc(w, `كشف تسليم ${cat} ${d}`, [reportPage({ key: "sadir", title: `كشف تسليم الموضوعات ${title} — ${cat}`, sub: `يوم ${dm(d)}`, cols: heads, rows: data })], { landscape: true });
+      } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر: ${esc(err.message)}</div>`; }
+    });
+  }
+
+  // ---------- أرشيف الكشوف الموقعة (صور)
+  async function sadirArchive(box) {
+    box.innerHTML = `${canSadir() ? `<form id="uf" class="filters card" style="grid-template-columns:1fr 1fr 2fr auto;padding:12px">
+        <label>يوم الكشف<input type="date" name="date" value="${today()}" required></label>
+        <label>الفئة<select name="cat">${S_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+        <label>صور الكشف الموقع<input type="file" name="files" multiple accept="image/*,application/pdf" required></label><button class="btn">رفع</button></form>` : ""}
+      <form id="vf" class="filters" style="grid-template-columns:1fr 1fr 1fr auto"><label>من<input type="date" name="from" value="${addDays(-30)}"></label><label>إلى<input type="date" name="to" value="${today()}"></label>
+        <label>الفئة<select name="cat"><option value="">الكل</option>${S_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label><button class="btn">عرض</button></form><div id="ag"></div>`;
+    const show = async (from, to, cat) => {
+      let q = sb.from("topic_files").select("*").is("topic_id", null).gte("sheet_date", from).lte("sheet_date", to).order("sheet_date", { ascending: false });
+      if (cat) q = q.eq("sheet_cat", cat);
+      const { data } = await q; const groups = {};
+      (data || []).forEach((f) => { (groups[f.sheet_date + "|" + f.sheet_cat] = groups[f.sheet_date + "|" + f.sheet_cat] || []).push(f); });
+      $("#ag").innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([k, fs], i) => { const [d, c] = k.split("|"); return `<div class="card" style="padding:10px 14px">
+        <div class="emp-head"><b>${dmy(d)} — ${esc(c)} (${fs.length} صورة)</b><span><button class="btn light" data-v="${i}">عرض</button> <button class="btn light" data-pr="${i}">طباعة</button></span></div></div>`; }).join("") : `<p class="hint">لا توجد كشوف في المدة دي.</p>`;
+      const list = Object.values(groups);
+      const urls = async (fs) => Promise.all(fs.map((f) => signedUrl(f.file_path)));
+      $("#ag").querySelectorAll("[data-v]").forEach((b) => b.onclick = async () => (await urls(list[+b.dataset.v])).forEach((u) => u && window.open(u, "_blank")));
+      $("#ag").querySelectorAll("[data-pr]").forEach((b) => b.onclick = async () => {
+        const w = openDoc("كشف موقع"); const fs = list[+b.dataset.pr], us = await urls(fs);
+        fillDoc(w, "كشف تسليم موقع", fs.map((f, i) => /pdf$/i.test(f.file_path) ? `<div class="pg"><a href="${us[i]}">فتح ${esc(f.file_name)}</a></div>` : `<div class="pg"><img src="${us[i]}" style="width:100%"></div>`));
+      });
+    };
+    $("#vf").addEventListener("submit", (e) => { e.preventDefault(); const f = e.target; show(f.from.value, f.to.value, f.cat.value); });
+    const uf = $("#uf");
+    if (uf) uf.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await uploadTopicFiles(null, uf.files.files, { date: uf.date.value, cat: uf.cat.value }); alertBox("تم رفع الكشف ✓"); show(uf.date.value, uf.date.value, uf.cat.value); }
+      catch (err) { alertBox("تعذّر الرفع: " + err.message); }
+    });
+    show(addDays(-30), today(), "");
+  }
+
+  // ---------- إحصائيات الصادر والوارد
+  async function sadirStats(box) {
+    box.innerHTML = `<div class="empty">جاري الحساب…</div>`;
+    const rows = await fetchAll("topics", "*", (q) => q.eq("archived", false));
+    const open = rows.filter((r) => S_OPEN.includes(r.status)), late = open.filter((r) => daysSince(r.last_action_at) >= LATE);
+    const y = today().slice(0, 4);
+    const cards = [["إجمالي الموضوعات", rows.length], [`موضوعات ${y}`, rows.filter((r) => (r.reg_date || "").startsWith(y)).length], ["مفتوحة", open.length], ["متأخرة", late.length], ["منتهية", rows.filter((r) => r.status === "done").length]];
+    const parts = [["حسب الحالة", countBy(rows, (r) => (S_STAT[r.status] || [r.status])[0])], ["حسب التصنيف", countBy(rows, (r) => r.kind)], ["حسب الفئة", countBy(rows, (r) => r.category)],
+      ["المفتوحة حسب الموظف المختص", countBy(open.filter((r) => r.assigned_to), (r) => staffName(r.assigned_to))], ["حسب الشهر", countBy(rows, (r) => (r.reg_date || "").slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0]))]];
+    box.innerHTML = `<div class="no-print" style="text-align:left;margin-bottom:8px"><button class="btn light" id="ssP">تقرير PDF/Word</button></div>
+      <div class="stats">${cards.map(([l, v]) => `<div class="stat"><b>${v.toLocaleString("ar-EG")}</b><span>${l}</span></div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px;margin-top:12px">${parts.map(([t, e]) => bars(t, e)).join("")}</div>`;
+    $("#ssP").onclick = () => {
+      const w = openDoc("إحصائيات");
+      const summary = `<table class="d r"><tr>${cards.map(([l]) => `<th>${l}</th>`).join("")}</tr><tr>${cards.map(([, v]) => `<td class="c"><b>${v}</b></td>`).join("")}</tr></table>`
+        + parts.map(([t, e]) => `<p><b>${t}</b></p><table class="d r">${e.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="c" style="width:25%">${v}</td></tr>`).join("")}</table>`).join("");
+      fillDoc(w, "إحصائيات الصادر والوارد", [reportPage({ key: "sadir", title: "تقرير إحصائي: الصادر والوارد", sub: `حتى ${dm(today())}`, summary })]);
+    };
+  }
+
+  // ---------- موضوعاتي (لكل موظف)
+  async function myTopics() {
+    const { data, error } = await sb.from("v_my_topics").select("*").order("assigned_at");
+    return error ? [] : data || [];
+  }
+  async function pageInbox() {
+    document.title = "موضوعاتي — نظام عمليات الموارد البشرية";
+    const main = shell("#/inbox", `<div class="card"><h2>موضوعاتي</h2><p class="hint">الموضوعات اللي اتحالت ليك من المكتب الفني. افتح الموضوع وسجّل «رد الموظف المختص» باللي عملته، أو «تم الانتهاء». أي موضوع عدّى عليه ${LATE} أيام من غير إجراء بيظهر بالأحمر.</p><div id="ib"><div class="empty">جاري التحميل…</div></div></div>`);
+    await staff();
+    const rows = await myTopics(); if (!document.body.contains(main)) return;
+    const pending = rows.filter((r) => r.status === "ref"), done = rows.filter((r) => r.status !== "ref");
+    const tbl = (list) => `<div class="table-wrap"><table><thead><tr><th>الرقم</th><th>صاحب الشأن</th><th>الموضوع</th><th>الحالة</th><th>عندك من</th></tr></thead><tbody>
+      ${list.map((r) => { const lt = r.status === "ref" && r.days_with_me >= LATE; return `<tr style="${lt ? "background:#fff4f2" : ""}"><td><a href="#/topic/${r.id}">${esc(r.direction)} ${esc(r.reg_no || "")}</a><div class="hint">${dmy(r.reg_date)}</div></td>
+        <td>${esc(r.person_name || "")}</td><td><a href="#/topic/${r.id}">${esc(r.subject)}</a>${r.priority !== "عادي" ? ` <span class="badge bad">${r.priority}</span>` : ""}</td><td>${stBadge(r.status)}</td>
+        <td>${lt ? `<b style="color:#b42318">${r.days_with_me} يوم ⚠</b>` : `${r.days_with_me ?? 0} يوم`}</td></tr>`; }).join("")}</tbody></table></div>`;
+    $("#ib").innerHTML = `<h3>مستنية منك إجراء (${pending.length})</h3>${pending.length ? tbl(pending) : `<p class="hint">مفيش موضوعات مستنياك. ✓</p>`}
+      ${done.length ? `<h3>رديت عليها ولسه مفتوحة (${done.length})</h3>${tbl(done)}` : ""}`;
+  }
+
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
     if (!m || !m.show()) { location.hash = "#/home"; return; }
@@ -1365,6 +1768,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/password") return pagePassword();
     if (path === "#/admin") return pageAdminUsers();
     if (path === "#/admin/audit") return pageAdminAudit(params);
+    if (path === "#/sadir") return pageSadir(params);
+    if (path === "#/inbox") return pageInbox();
+    const tm = path.match(/^#\/topic\/(\d+)$/);
+    if (tm) return pageTopic(tm[1]);
     const rk = path.replace("#/", "");
     if (ROLE_SCREENS[rk]) return pageRole(rk, params);
     return pageSoon(path);
