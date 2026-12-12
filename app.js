@@ -321,7 +321,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     qual_text: "المؤهلات", penalties_text: "الجزاءات (نص قديم)", leaves_text: "الإجازات (نص قديم)", secondments_text: "الندب (نص قديم)",
     incentives_text: "الحوافز", eff_text: "تقارير الكفاية", seconded: "منتدب", loaned: "معار", special_leaves: "إجازات خاصة",
     appointment_date_year: "سنة التعيين", grade_date_year: "سنة المستوى", birth_date_year: "سنة الميلاد",
-    loans_text: "الإعارات", contract_job: "الوظيفة في العقد", pre_contract_title: "المسمى اللي كان مكتوب قبل التعاقد", pre_contract_level: "المستوى اللي كان مكتوب قبل التعاقد", pre_contract_type_group: "المجموعة النوعية اللي كانت مكتوبة", pre_contract_group: "المجموعة الوظيفية اللي كانت مكتوبة", pre_contract_grade_date: "تاريخ المستوى اللي كان مكتوب", pre_contract_appointment: "تاريخ التعيين اللي كان مكتوب", pre_contract_appointment_virtual: "تاريخ التعيين الاعتباري اللي كان مكتوب", contract_reward: "المكافأة الشهرية في العقد", time_license: "الترخيص بالعمل بعض الوقت", work_entity3: "جهة العمل الفعلية", grade_text: "الدرجة المالية كما بالملف",
+    loans_text: "الإعارات", contract_job: "الوظيفة في العقد", contract_note: "ملاحظة على العقد", pre_contract_title: "المسمى اللي كان مكتوب قبل التعاقد", pre_contract_level: "المستوى اللي كان مكتوب قبل التعاقد", pre_contract_type_group: "المجموعة النوعية اللي كانت مكتوبة", pre_contract_group: "المجموعة الوظيفية اللي كانت مكتوبة", pre_contract_grade_date: "تاريخ المستوى اللي كان مكتوب", pre_contract_appointment: "تاريخ التعيين اللي كان مكتوب", pre_contract_appointment_virtual: "تاريخ التعيين الاعتباري اللي كان مكتوب", contract_reward: "المكافأة الشهرية في العقد", time_license: "الترخيص بالعمل بعض الوقت", work_entity3: "جهة العمل الفعلية", grade_text: "الدرجة المالية كما بالملف",
     import_review_status: "حالة الاستيراد القديمة", source_excel_row: "رقم الصف في ملف المصدر", created_at: "تاريخ الإضافة القديم" };
   const ORG_LABEL = { sector: "القطاع", general_admin: "الإدارة العامة", sub_admin: "الإدارة الفرعية", section: "القسم", title: "المسمى", job: "الوظيفة", job_with_grade: "الوظيفة بالدرجة",
     grade_text: "الدرجة", level_text: "المستوى" };
@@ -370,7 +370,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             <span class="badge ${e.service_status === "بالخدمة" ? "ok" : "bad"}">${esc(e.service_status)}</span>
             ${e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}</div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ${e.service_status === "بالخدمة" ? `<button class="btn light" id="endSvc">إنهاء خدمة (بدون قرار)</button> ` : ""}` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -406,6 +406,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           <td class="no-print"><button class="btn light" data-file="${esc(d.decisions.file_path)}">فتح</button></td></tr>`).join("")}</tbody></table></div>`
         : `<div class="empty">لا توجد قرارات مرفوعة لهذا الموظف بعد.</div>`}</div>`;
     $("#sections").innerHTML = html;
+    const es = $("#endSvc"); if (es) es.onclick = async () => { if (await endService(e.id)) pageEmployee(id); };
     if (can("admin")) sb.from("salary_entries").select("id,eff_date,mode,value,min_amount,supplement,kind").eq("employee_id", id).order("eff_date").order("id")
       .then(({ data }) => { const c = salCompute(data || []).cur, w = c && { value: c.nw, supplement: c.supp, eff_date: c.eff_date }, el = $("#sections"); if (el) el.insertAdjacentHTML("afterbegin", `<div class="card"><h3 class="section-title">الأجر</h3>${w ? `<div class="kpis"><div class="kpi" style="background:#1f4e79"><b>${money(w.value)}</b><span>الأجر الوظيفي الحالي (من ${dm(w.eff_date)})</span></div><div class="kpi" style="background:#2e8b57"><b>${money(w.supplement)}</b><span>المكمل</span></div></div>` : '<p class="hint">مفيش حركات مرتب مسجلة.</p>'}<a class="btn light no-print" href="#/wages?t=ledger&e=${id}">صحيفة تدرج المرتب كاملة</a></div>`); });
 
@@ -2887,6 +2888,31 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div>`;
   }
 
+  const DQ_ACT = { over60: "إنهاء خدمة", term_no_rec: "تسجيل إنهاء الخدمة", leave_noend: "تاريخ العودة", sec_noend: "تاريخ انتهاء الندب", contract_end: "إنهاء خدمة", no_appt: "إنهاء خدمة", no_title: "إنهاء خدمة", no_level: "إنهاء خدمة" };
+  const askDate = (msg, def) => { const v = prompt(msg + "\n(اكتبه بالشكل ده: 15/03/2024)", def ? dm(def) : dm(today())); if (v === null) return null;
+    const m = toEn(v).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/) || toEn(v).trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+    if (!m) { alert("التاريخ مش مفهوم. اكتبه زي 15/03/2024"); return null; }
+    const [d, mo, y] = m[1].length === 4 ? [m[3], m[2], m[1]] : [m[1], m[2], m[3]]; return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; };
+  // إنهاء خدمة من غير رقم قرار (بعد التأكد): بيتسجل سجل في «إنهاء الخدمة» والموظف يبقى «منتهية خدمته»
+  async function endService(eid, opt = {}) {
+    const { data: e } = await sb.from("employees").select("id,full_name,birth_date,service_status").eq("id", eid).maybeSingle(); if (!e) return false;
+    const kinds = ["الإحالة للمعاش", "الاستقالة", "الوفاة", "الانقطاع عن العمل", "النقل لجهة أخرى", "انتهاء العقد", "أخرى"];
+    const kind = prompt(`إنهاء خدمة: ${e.full_name}\nالسبب (اكتب واحد من دول):\n${kinds.join(" / ")}`, opt.kind || (e.birth_date && new Date(e.birth_date) <= new Date(Date.now() - 60 * 365.25 * 864e5) ? "الإحالة للمعاش" : "")); if (kind === null || !kind.trim()) return false;
+    let def = opt.date; if (!def && kind.trim() === "الإحالة للمعاش" && e.birth_date) { const d = new Date(e.birth_date); d.setFullYear(d.getFullYear() + 60); def = d.toISOString().slice(0, 10); }
+    const date = askDate("تاريخ إنهاء الخدمة (لو مش متأكد اكتب التقريبي)", def); if (!date) return false;
+    const { error: e1 } = await sb.from("terminations").insert({ employee_id: eid, termination_type: kind.trim(), termination_date: date, notes: "بدون رقم قرار — تم التأكد من إنهاء الخدمة" });
+    if (e1) { alertBox(e1.message); return false; }
+    if (!opt.onlyRecord && e.service_status !== "منتهية خدمته") { const { error: e2 } = await sb.from("employees").update({ service_status: "منتهية خدمته" }).eq("id", eid); if (e2) { alertBox(e2.message); return false; } }
+    return true;
+  }
+  // عودة من إجازة / انتهاء ندب من غير قرار: بيتسجل تاريخ النهاية للسجل المفتوح
+  async function closeOpenRecord(eid, table) {
+    const { data: L } = await sb.from(table).select("id,start_date,notes").eq("employee_id", eid).eq("archived", false).is("end_date", null); if (!L || !L.length) return false;
+    const date = askDate(table === "leaves" ? "تاريخ العودة من الإجازة" : "تاريخ انتهاء الندب"); if (!date) return false;
+    for (const x of L) { if (x.start_date && date < x.start_date) { alert("التاريخ قبل تاريخ البداية (" + dm(x.start_date) + ")"); return false; }
+      const { error } = await sb.from(table).update({ end_date: date, notes: [x.notes, "تم إنهاؤه بدون رقم قرار"].filter(Boolean).join(" — ") }).eq("id", x.id); if (error) { alertBox(error.message); return false; } }
+    return true;
+  }
   async function pageDQ(params) {
     if (!can("admin")) { location.hash = "#/home"; return; }
     document.title = "جودة البيانات — نظام عمليات الموارد البشرية";
@@ -2908,8 +2934,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("#dqList").innerHTML = `<div class="card" style="padding:12px"><div class="emp-head"><h3 style="margin:0">${esc(label)} (${fmt(rows.length)})</h3><span class="no-print"><button class="btn light" id="dqP">PDF / Word</button> <button class="btn light" id="dqC">Excel</button></span></div>
       <div class="table-wrap" style="max-height:520px;overflow:auto"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
       ${rows.slice(0, 500).map((r) => `<tr><td><a href="#/employee/${r.id}">${esc(r.full_name)}</a></td><td class="num">${esc(r.national_id || "")}</td><td>${esc(r.work_entity || "")}</td><td>${esc(r.detail || "")}</td>
-        <td class="no-print">${isAdmin() ? `<a class="btn light" href="#/employee/${r.id}/edit">تصليح</a>` : ""}</td></tr>`).join("")}</tbody></table></div>${rows.length > 500 ? `<p class="hint">ظاهر أول 500، والكشف فيه الكل.</p>` : ""}</div>`;
+        <td class="no-print" style="white-space:nowrap">${isAdmin() ? `<a class="btn light sm" href="#/employee/${r.id}/edit">تصليح</a>${DQ_ACT[code] ? `<button class="btn light sm" data-dqa="${r.id}">${DQ_ACT[code]}</button>` : ""}<button class="btn light sm" data-dqi="${r.id}" title="الحالة دي مظبوطة ومش عايزها تظهر تاني">استبعاد</button>` : ""}</td></tr>`).join("")}</tbody></table></div>${rows.length > 500 ? `<p class="hint">ظاهر أول 500، والكشف فيه الكل.</p>` : ""}</div>`;
     $("#dqC").onclick = () => downloadCsv("جودة البيانات - " + label, heads, data);
+    const again = () => pageDQ(params);
+    $("#dqList").querySelectorAll("[data-dqi]").forEach((b) => b.onclick = async () => {
+      const reason = prompt("استبعاد الموظف ده من «" + label + "» بس.\nاكتب السبب (مثلًا: تم التأكد من البيانات):"); if (reason === null) return;
+      const { error } = await sb.from("dq_ignore").upsert({ employee_id: +b.dataset.dqi, code, reason: reason.trim() || null }); if (error) return alertBox(error.message); again(); });
+    $("#dqList").querySelectorAll("[data-dqa]").forEach((b) => b.onclick = async () => { const eid = +b.dataset.dqa, r = rows.find((x) => x.id === eid) || {};
+      let ok = false;
+      if (code === "leave_noend" || code === "sec_noend") ok = await closeOpenRecord(eid, code === "leave_noend" ? "leaves" : "secondments");
+      else if (code === "term_no_rec") ok = await endService(eid, { onlyRecord: true });
+      else if (code === "contract_end") ok = await endService(eid, { kind: "انتهاء العقد", date: r.detail });
+      else ok = await endService(eid, code === "over60" ? { kind: "الإحالة للمعاش" } : {});
+      if (ok) again(); });
     $("#dqP").onclick = () => { const w = openDoc("جودة البيانات"); fillDoc(w, "جودة البيانات - " + label, [reportPage({ key: "admin", title: "جودة البيانات: " + label, sub: `حتى ${dm(today())}`, cols: heads, rows: data })], { landscape: true }); };
   }
 
