@@ -306,11 +306,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   // ---------------------------------------------------------------- ملف الموظف
   const EMP_FIELDS = [
     ["الرقم القومي", "national_id", "num"], ["كود الموظف", "employee_code"], ["الرقم الداخلي", "id"],
-    ["تاريخ الميلاد", "birth_date", "date"], ["النوع", "gender"], ["محافظة الميلاد", "birth_governorate"], ["رقم الكارت الصحي", "health_card_no", "num"], ["الحالة الاجتماعية", "marital_status"],
+    ["تاريخ الميلاد", "birth_date", "date"], ["النوع", "gender"], ["محافظة الميلاد", "birth_governorate"], ["الديانة", "religion"], ["رقم الكارت الصحي", "health_card_no", "num"], ["الحالة الاجتماعية", "marital_status"],
     ["جهة الميلاد", "birth_place"], ["المحافظة / القسم", "governorate_section"], ["العنوان", "address"],
     ["التليفون", "phone", "num"], ["المحمول", "mobile", "num"],
     ["المؤهل", "qualification"], ["مستوى المؤهل", "education_level"], ["سنة المؤهل", "qualification_year"],
-    ["تاريخ التعيين", "appointment_date", "date"], ["الحالة الوظيفية", "employment_status"], ["نوع التعيين", "funding"],
+    ["تاريخ التعيين", "appointment_date", "date"], ["تاريخ التعيين الاعتباري (بعد ضم المدد)", "appointment_date_virtual", "date"], ["الوضع الحالي", "work_state"], ["الحالة الوظيفية", "employment_status"], ["نوع التعاقد", "contract_kind"], ["بداية التعاقد", "contract_start", "date"], ["نهاية التعاقد", "contract_end", "date"], ["نوع التعيين", "funding"],
     ["الكادر", "cadre"], ["المجموعة الوظيفية", "job_group"], ["المجموعة النوعية", "job_type_group"],
     ["المسمى الوظيفي", "job_title"], ["المستوى الوظيفي", "job_level"], ["تاريخ المستوى", "grade_date", "date"],
     ["جهة العمل", "work_entity"], ["الإدارة / القسم", "department"], ["الوحدة التنظيمية", "_unit"],
@@ -321,6 +321,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     qual_text: "المؤهلات", penalties_text: "الجزاءات (نص قديم)", leaves_text: "الإجازات (نص قديم)", secondments_text: "الندب (نص قديم)",
     incentives_text: "الحوافز", eff_text: "تقارير الكفاية", seconded: "منتدب", loaned: "معار", special_leaves: "إجازات خاصة",
     appointment_date_year: "سنة التعيين", grade_date_year: "سنة المستوى", birth_date_year: "سنة الميلاد",
+    loans_text: "الإعارات", contract_job: "الوظيفة في العقد", contract_reward: "المكافأة الشهرية في العقد", time_license: "الترخيص بالعمل بعض الوقت", work_entity3: "جهة العمل الفعلية", grade_text: "الدرجة المالية كما بالملف",
     import_review_status: "حالة الاستيراد القديمة", source_excel_row: "رقم الصف في ملف المصدر", created_at: "تاريخ الإضافة القديم" };
   const ORG_LABEL = { sector: "القطاع", general_admin: "الإدارة العامة", sub_admin: "الإدارة الفرعية", section: "القسم", title: "المسمى", job: "الوظيفة", job_with_grade: "الوظيفة بالدرجة",
     grade_text: "الدرجة", level_text: "المستوى" };
