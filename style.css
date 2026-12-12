@@ -135,3 +135,16 @@ td .badge{white-space:nowrap}
 .ptbl td.num{white-space:nowrap;line-height:1.6}
 .ptbl td.pa{white-space:nowrap}
 .btn.sm{padding:4px 9px;font-size:12px;border-radius:7px;margin:1px}
+/* v25: شريط مراحل الطلب */
+.rqstep{display:flex;gap:0;margin:14px 0 10px;flex-wrap:wrap}
+.rqstep .rs{flex:1;min-width:110px;text-align:center;position:relative;padding-top:4px}
+.rqstep .rs:before{content:"";position:absolute;top:21px;right:50%;width:100%;height:4px;background:#d0d5dd;z-index:0}
+.rqstep .rs:last-child:before{display:none}
+.rqstep .rs span{position:relative;z-index:1;display:inline-flex;width:34px;height:34px;border-radius:50%;align-items:center;justify-content:center;background:#e4e7ec;color:#667085;font-weight:bold;border:3px solid #fff;box-shadow:0 0 0 2px #d0d5dd}
+.rqstep .rs b{display:block;font-size:12.5px;margin-top:4px;color:#475467}
+.rqstep .rs i{display:block;font-size:11.5px;color:#d9822b;font-style:normal;font-weight:bold}
+.rqstep .rs.ok span{background:#1f6fb2;color:#fff;box-shadow:0 0 0 2px #1f6fb2}.rqstep .rs.ok:before{background:#1f6fb2}
+.rqstep .rs.now span{background:#fff;color:#d9822b;box-shadow:0 0 0 3px #f5a524}.rqstep .rs.now b{color:#d9822b}
+.rqstep .rs.warn span{background:#d9822b;color:#fff;box-shadow:0 0 0 3px #fdb022}
+.rqstep .rs.bad span{background:#b42318;color:#fff;box-shadow:0 0 0 2px #b42318}.rqstep .rs.bad b{color:#b42318}
+.filters textarea{width:100%;box-sizing:border-box}
