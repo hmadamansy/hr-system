@@ -1,0 +1,37 @@
+name: Daily backup and keep-alive
+on:
+  schedule:
+    - cron: "17 1 * * *"   # كل يوم الساعة 3:17 الفجر بتوقيت القاهرة
+  workflow_dispatch: {}
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q "psycopg[binary]" pyzipper
+      - name: Backup all tables (encrypted)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ZIP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os, io, datetime, psycopg, pyzipper
+          url, pw = os.environ["DB_URL"], os.environ["ZIP_PASSWORD"].encode()
+          name = "hr-backup-" + datetime.date.today().isoformat() + ".zip"
+          with psycopg.connect(url, connect_timeout=30) as c, pyzipper.AESZipFile(name, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
+              z.setpassword(pw)
+              tabs = [r[0] for r in c.execute("select tablename from pg_tables where schemaname='public' order by 1")]
+              for t in tabs:
+                  buf = io.BytesIO()
+                  with c.cursor().copy(f'copy public."{t}" to stdout with (format csv, header true)') as cp:
+                      for chunk in cp: buf.write(chunk)
+                  z.writestr(t + ".csv", buf.getvalue())
+              n = c.execute("select count(*) from public.employees").fetchone()[0]
+          print("backup ok:", name, len(tabs), "tables,", n, "employees")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr-backup
+          path: hr-backup-*.zip
+          retention-days: 30
