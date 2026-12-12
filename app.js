@@ -321,7 +321,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     qual_text: "المؤهلات", penalties_text: "الجزاءات (نص قديم)", leaves_text: "الإجازات (نص قديم)", secondments_text: "الندب (نص قديم)",
     incentives_text: "الحوافز", eff_text: "تقارير الكفاية", seconded: "منتدب", loaned: "معار", special_leaves: "إجازات خاصة",
     appointment_date_year: "سنة التعيين", grade_date_year: "سنة المستوى", birth_date_year: "سنة الميلاد",
-    loans_text: "الإعارات", contract_job: "الوظيفة في العقد", contract_reward: "المكافأة الشهرية في العقد", time_license: "الترخيص بالعمل بعض الوقت", work_entity3: "جهة العمل الفعلية", grade_text: "الدرجة المالية كما بالملف",
+    loans_text: "الإعارات", contract_job: "الوظيفة في العقد", pre_contract_title: "المسمى اللي كان مكتوب قبل التعاقد", pre_contract_level: "المستوى اللي كان مكتوب قبل التعاقد", pre_contract_type_group: "المجموعة النوعية اللي كانت مكتوبة", pre_contract_group: "المجموعة الوظيفية اللي كانت مكتوبة", pre_contract_grade_date: "تاريخ المستوى اللي كان مكتوب", pre_contract_appointment: "تاريخ التعيين اللي كان مكتوب", pre_contract_appointment_virtual: "تاريخ التعيين الاعتباري اللي كان مكتوب", contract_reward: "المكافأة الشهرية في العقد", time_license: "الترخيص بالعمل بعض الوقت", work_entity3: "جهة العمل الفعلية", grade_text: "الدرجة المالية كما بالملف",
     import_review_status: "حالة الاستيراد القديمة", source_excel_row: "رقم الصف في ملف المصدر", created_at: "تاريخ الإضافة القديم" };
   const ORG_LABEL = { sector: "القطاع", general_admin: "الإدارة العامة", sub_admin: "الإدارة الفرعية", section: "القسم", title: "المسمى", job: "الوظيفة", job_with_grade: "الوظيفة بالدرجة",
     grade_text: "الدرجة", level_text: "المستوى" };
@@ -2486,7 +2486,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   // ================================================================ الأجور: صحيفة تدرج المرتب + نوع التعيين + العلاوة الدورية
   const money = (v) => v == null || v === "" ? "" : Number(v).toLocaleString("ar-EG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const FUNDS = ["معين على الموازنة", "معين على الفصل المستقل والصناديق الخاصة", "معين على الكادر الطبي"];
+  const FUNDS = ["معين على الموازنة", "معين على الفصل المستقل والصناديق الخاصة", "معين على الكادر الطبي", "متعاقد بعقد وظيفي", "متعاقد بعقد استعانة"];
 
   // حساب صحيفة تدرج المرتب (نفس منطق السيستم القديم): تحديد = يثبّت الأجر، نسبة = الأجر السابق × النسبة، مبلغ = علاوة مقطوعة تُضاف
   const SAL_KINDS = ["تعيين", "رصيد افتتاحي", "دورية", "خاصة", "تشجيعية", "ترقية", "حافز", "ضم وتسوية", "أخرى"], SAL_MODES = ["نسبة", "مبلغ", "تحديد"];
@@ -2585,12 +2585,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const plan = [], skip = { med: 0, nodata: 0, done: 0 };
       emps.forEach((em) => {
         if (em.funding === "معين على الكادر الطبي") return skip.med++;
+        if (/^متعاقد/.test(em.funding || "")) return skip.ctr = (skip.ctr || 0) + 1;
         if (done.has(em.id)) return skip.done++;
         const l = last.get(em.id); if (!l) return skip.nodata++;
         const inc = Math.max(+l.value * pct, mn), nv = Math.round((+l.value + inc) * 100) / 100;
         plan.push({ em, old: +l.value, inc: Math.round(inc * 100) / 100, nv, supp: l.supplement });
       });
-      $("#rp").innerHTML = `<div class="msg">هيتسجل علاوة لـ <b>${plan.length}</b> موظف. مستبعد: كادر طبي ${skip.med}، مالهمش حركات مرتب ${skip.nodata}، اتسجلت لهم العلاوة دي قبل كده ${skip.done}.</div>
+      $("#rp").innerHTML = `<div class="msg">هيتسجل علاوة لـ <b>${plan.length}</b> موظف. مستبعد: كادر طبي ${skip.med}، متعاقدين ${skip.ctr || 0}، مالهمش حركات مرتب ${skip.nodata}، اتسجلت لهم العلاوة دي قبل كده ${skip.done}.</div>
         <div class="no-print" style="margin:8px 0">${plan.length ? `<button class="btn gold" id="rpA">تطبيق على الكل</button> ` : ""}<button class="btn light" id="rpC">Excel للمعاينة</button></div>
         <div class="table-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>الاسم</th><th>الأجر الحالي</th><th>العلاوة</th><th>الأجر بعد العلاوة</th></tr></thead><tbody>
         ${plan.slice(0, 300).map((p) => `<tr><td>${esc(p.em.full_name)}</td><td>${money(p.old)}</td><td>${money(p.inc)}</td><td><b>${money(p.nv)}</b></td></tr>`).join("")}</tbody></table></div>${plan.length > 300 ? `<p class="hint">ظاهر أول 300، وملف Excel فيه الكل.</p>` : ""}`;
@@ -2740,7 +2741,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
 
   // ================================================================ إضافة موظف جديد / تعديل بيانات موظف (مدير النظام)
-  const EMP_LISTS = { gender: ["ذكر", "انثى"], marital_status: ["أعزب", "متزوج", "مطلق", "أرمل"], funding: ["معين على الموازنة", "معين على الفصل المستقل والصناديق الخاصة", "معين على الكادر الطبي"],
+  const EMP_LISTS = { gender: ["ذكر", "انثى"], marital_status: ["أعزب", "متزوج", "مطلق", "أرمل"], funding: ["معين على الموازنة", "معين على الفصل المستقل والصناديق الخاصة", "معين على الكادر الطبي", "متعاقد بعقد وظيفي", "متعاقد بعقد استعانة"],
     employment_status: ["مثبت", "متعاقد", "استعانة", "تكليف"], job_level: ["الممتازة", "العالية", "مدير عام", "الاستشارية", "كبير", "الأول (أ)", "الأول (ب)", "الثاني (أ)", "الثاني (ب)", "الثالث (أ)", "الثالث (ب)", "الثالث (ج)", "الرابع (أ)", "الرابع (ب)", "الخامس (أ)", "الخامس (ب)", "السادس (أ)"],
     job_group: ["التخصصية", "الفنية", "الكتابية", "الحرفية", "الخدمات المعاونه", "القيادية"], cadre: ["كادر عام", "كادر خاص"] };
   // المجموعة الوظيفية ← المجموعة النوعية ← المسمى الوظيفي ← المستوى (قوائم منسدلة من بيانات الجامعة + المستويات المقررة)
@@ -2802,7 +2803,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div><p class="hint">الرقم القومي لازم يكون 14 رقم، وهو الأساس: تاريخ الميلاد والنوع ومحافظة الميلاد بيتاخدوا منه لوحدهم ومش بيتعدّلوا باليد. نوع التعيين لازم يكون واحد من التلاتة.</p>
       <button class="btn gold">حفظ</button> <span id="efm"></span></form></div>`;
     const f = $("#ef2");
-    jobCascade(f, e).catch((er) => console.warn(er));
+    jobCascade(f, e).then(() => {
+      // المتعاقد (عقد وظيفي / استعانة) مالوش مجموعة نوعية ولا مسمى ولا مستوى
+      const ctr = () => /^متعاقد/.test((f.funding && f.funding.value) || "");
+      const sync = () => { const on = ctr(); ["job_group", "job_type_group", "job_title", "job_level", "grade_date", "appointment_date", "appointment_date_virtual"].forEach((k) => { const el = f[k]; if (!el) return;
+        const s2 = el.parentNode.querySelector("select[data-k]"); if (on) { el.value = ""; if (s2) s2.value = ""; }
+        (s2 || el).disabled = on; el.closest("label").style.opacity = on ? 0.45 : 1; });
+        let n = $("#ctrNote"); if (on && !n) f.funding.closest("label").insertAdjacentHTML("beforeend", `<span id="ctrNote" class="hint" style="display:block;color:#b54708">المتعاقد مالوش مجموعة نوعية ولا مسمى ولا مستوى وظيفي ولا تاريخ مستوى ولا تاريخ تعيين (تاريخه هو بداية التعاقد).</span>`); else if (!on && n) n.remove(); };
+      if (f.funding) { f.funding.addEventListener("input", sync); f.funding.addEventListener("change", sync); } sync();
+    }).catch((er) => console.warn(er));
     const nidFill = () => {
       const n = toEn(f.national_id.value).trim(); f.national_id.value = n; const ok = /^[23]\d{13}$/.test(n);
       ["birth_date", "gender", "birth_governorate"].forEach((k) => { if (f[k]) { f[k].readOnly = ok; f[k].style.background = ok ? "#eef2f6" : ""; } });
