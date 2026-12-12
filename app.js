@@ -2,7 +2,16 @@
    الدخول، القائمة حسب الدور، دليل العاملين، ملف الموظف الكامل، تغيير كلمة المرور. */
 (function () {
   "use strict";
-  const CFG = window.HR_CONFIG || {};
+  // الإعدادات مدمجة هنا (المفتاح العام مصمم ليكون في الصفحات). config.js إن وُجد وصحيح يغلبها.
+  const DEFAULTS = {
+    url: "https://yebccnderfevkgihvahm.supabase.co",
+    key: "sb_publishable_zG4XEdMV2XtCM6Jr8MFbqg_9_YgZTtj",
+    emailDomain: "hr.local",
+    idleMinutes: 30,
+  };
+  const ext = window.HR_CONFIG || {};
+  const CFG = Object.assign({}, DEFAULTS, ext.url ? ext : {});
+  if (!CFG.key || String(CFG.key).includes("PASTE_")) CFG.key = DEFAULTS.key;
   const app = document.getElementById("app");
 
   // ---------------------------------------------------------------- أدوات
@@ -15,16 +24,8 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const $ = (sel, root = document) => root.querySelector(sel);
 
-  if (!window.HR_CONFIG || !CFG.url) {
-    app.innerHTML = `<div class="boot">ملف config.js غير موجود أو فيه خطأ في الكتابة (غالبًا علامة " ناقصة حول المفتاح). راجعه وارفعه مرة أخرى.</div>`;
-    return;
-  }
   if (!window.supabase || !window.supabase.createClient) {
     app.innerHTML = `<div class="boot">ملف assets/supabase.js غير موجود على الموقع. ارفع مجلد assets كاملًا ثم أعد تحميل الصفحة (Ctrl+F5).</div>`;
-    return;
-  }
-  if (!CFG.key || CFG.key.includes("PASTE_")) {
-    app.innerHTML = `<div class="boot">لم يتم ضبط المفتاح العام في ملف config.js بعد.</div>`;
     return;
   }
   // الجلسة في sessionStorage: إغلاق المتصفح = خروج (أجهزة مشتركة)
