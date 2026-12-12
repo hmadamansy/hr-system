@@ -15,8 +15,12 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const $ = (sel, root = document) => root.querySelector(sel);
 
-  if (!window.supabase || !CFG.url) {
-    app.innerHTML = `<div class="boot">تعذّر تحميل مكتبة الاتصال. تأكد من الاتصال بالإنترنت ثم أعد تحميل الصفحة.</div>`;
+  if (!window.HR_CONFIG || !CFG.url) {
+    app.innerHTML = `<div class="boot">ملف config.js غير موجود أو فيه خطأ في الكتابة (غالبًا علامة " ناقصة حول المفتاح). راجعه وارفعه مرة أخرى.</div>`;
+    return;
+  }
+  if (!window.supabase || !window.supabase.createClient) {
+    app.innerHTML = `<div class="boot">ملف assets/supabase.js غير موجود على الموقع. ارفع مجلد assets كاملًا ثم أعد تحميل الصفحة (Ctrl+F5).</div>`;
     return;
   }
   if (!CFG.key || CFG.key.includes("PASTE_")) {
