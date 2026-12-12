@@ -139,6 +139,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/wages", label: "الأجور", show: () => can("admin") },
     { href: "#/budget", label: "استمارة 5", show: () => can("admin") },
     { href: "#/inbox", label: "موضوعاتي", show: () => true },
+    { href: "#/msgs", label: "الرسائل", show: () => true },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
 
@@ -155,7 +156,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
-    inboxBadge();
+    inboxBadge(); msgBadge().catch(() => {});
     return $("#main");
   }
 
@@ -202,16 +203,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (canRead.penalties()) cards.push(["جزاءات سارية", countOf("penalties", (q) => q.eq("archived", false).eq("status", "ساري")), "#/penalties"]);
     if (canRead.terminations()) cards.push(["قرارات إنهاء خدمة", countOf("terminations", (q) => q.eq("archived", false)), "#/terminations"]);
     if (canRead.leadership()) cards.push(["وظائف قيادية وإشرافية تنتهي خلال 60 يومًا أو منتهية", countOf("posts", (q) => q.eq("archived", false).lte("end_date", addDays(60))), "#/lead?t=alerts"]);
+    msgBadge(true).then((n) => { const h = $("#homeAlert"); if (n && h) h.insertAdjacentHTML("beforeend", `<a class="msg" href="#/msgs" style="display:block;text-decoration:none;background:#eef4ff;border:1px solid #84adff;color:#0a2a6b;margin-bottom:8px">✉️ عندك <b>${n}</b> رسالة جديدة لم تُقرأ. اضغط هنا لعرضها.</a>`); }).catch(() => {});
     inboxCache.t = 0; inboxBadge().then(() => {
       const el = $("#homeAlert"); if (!el || !inboxCache.n) return;
-      el.innerHTML = `<a class="msg" href="#/inbox" style="display:block;text-decoration:none;background:${inboxCache.late ? "#fff1f0" : "#fffaeb"};border:1px solid ${inboxCache.late ? "#f04438" : "#f5b971"};color:#5a1d00">
-        📨 عندك <b>${inboxCache.n}</b> موضوع محال ليك مستني إجراء${inboxCache.late ? ` — منهم <b>${inboxCache.late}</b> بقالهم أكتر من 7 أيام ⚠` : ""}. اضغط هنا لعرضهم.</a>`;
+      el.insertAdjacentHTML("afterbegin", `<a class="msg" href="#/inbox" style="display:block;text-decoration:none;background:${inboxCache.late ? "#fff1f0" : "#fffaeb"};border:1px solid ${inboxCache.late ? "#f04438" : "#f5b971"};color:#5a1d00">
+        📨 عندك <b>${inboxCache.n}</b> موضوع محال ليك مستني إجراء${inboxCache.late ? ` — منهم <b>${inboxCache.late}</b> بقالهم أكتر من 7 أيام ⚠` : ""}. اضغط هنا لعرضهم.</a>`);
     });
     const vals = await Promise.all(cards.map((c) => c[1]));
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/msgs" ? "رسائل وطلبات داخلية بين الأفراد والأقسام" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -353,7 +355,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             <span class="badge ${e.service_status === "بالخدمة" ? "ok" : "bad"}">${esc(e.service_status)}</span>
             ${e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}</div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> <a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -2595,6 +2597,92 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     show("استمارة 5 — الوظائف التكرارية", [...data, ["الإجمالي", "", "", "", tot[0], tot[1], tot[2]]]);
   }
 
+
+  // ================================================================ الرسائل الداخلية
+  const MSG_DEPTS = () => Object.entries(ROLE_LABEL).filter(([k]) => k !== "viewer");
+  let msgCache = { t: 0, n: 0 };
+  async function msgBadge(force) {
+    if (force || Date.now() - msgCache.t > 60000) {
+      const { count } = await sb.from("v_my_threads").select("id", { count: "exact", head: true }).eq("unread", true);
+      msgCache = { t: Date.now(), n: count || 0 };
+    }
+    const a = document.querySelector('.topbar a[href="#/msgs"]');
+    if (a) { const b = a.querySelector(".badge"); if (b) b.remove(); if (msgCache.n) a.insertAdjacentHTML("beforeend", ` <span class="badge" style="background:#b42318;color:#fff">${msgCache.n}</span>`); }
+    return msgCache.n;
+  }
+  setInterval(() => { if (state.profile) msgBadge(true).catch(() => {}); }, 60000);
+  const toLabel = (t) => t.to_user ? "👤 " + esc(staffName(t.to_user)) : "🏢 قسم " + esc(ROLE_LABEL[t.to_role] || t.to_role);
+
+  async function pageMsgs(params) {
+    document.title = "الرسائل — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "in", me = state.profile.id;
+    shell("#/msgs", `<div class="card"><div class="emp-head"><h2>الرسائل الداخلية</h2><a class="btn gold no-print" href="#/msgs?t=new">+ رسالة جديدة</a></div>
+      <div class="tabs no-print">${[["in", "الواردة"], ["out", "اللي بعتها"], ["closed", "المنتهية"], ["new", "رسالة جديدة"]].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/msgs?t=${t}">${l}</a>`).join("")}</div>
+      <div id="mBox"><div class="empty">جاري التحميل…</div></div></div>`);
+    await staff();
+    const box = $("#mBox");
+    if (tab === "new") return msgForm(box, params);
+    let q = sb.from("v_my_threads").select("*").order("last_at", { ascending: false }).limit(200);
+    if (tab === "closed") q = q.eq("status", "closed"); else q = q.eq("status", "open");
+    if (tab === "out") q = q.eq("created_by", me); else if (tab === "in") q = q.neq("created_by", me);
+    const { data, error } = await q;
+    if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    box.innerHTML = data.length ? `<div class="table-wrap"><table><thead><tr><th>الموضوع</th><th>من</th><th>إلى</th><th>آخر نشاط</th></tr></thead><tbody>
+      ${data.map((t) => `<tr style="${t.unread ? "background:#fff7e6;font-weight:bold" : ""}"><td><a href="#/msg/${t.id}">${t.unread ? "🔴 " : ""}${esc(t.subject)}</a>${t.priority === "عاجل" ? ' <span class="badge bad">عاجل</span>' : ""}</td>
+        <td>${esc(staffName(t.created_by))}</td><td>${toLabel(t)}</td><td>${new Date(t.last_at).toLocaleString("ar-EG")}${t.last_by && t.last_by !== me ? `<div class="hint">رد من ${esc(staffName(t.last_by))}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty">مفيش رسائل هنا.</div>`;
+  }
+  function msgForm(box, params) {
+    const st = (staffCache || []).filter((s) => s.id !== state.profile.id);
+    box.innerHTML = `<form id="mf" class="card" style="padding:16px;background:#fbf8ee;border-color:var(--gold)">
+      <div class="filters" style="grid-template-columns:1fr 2fr 1fr">
+        <label>إرسال إلى<select name="kind"><option value="role">قسم كامل</option><option value="user">شخص بعينه</option></select></label>
+        <label id="toRoleW">القسم<select name="to_role">${MSG_DEPTS().map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+        <label id="toUserW" style="display:none">الشخص<select name="to_user">${st.map((s) => `<option value="${s.id}">${esc(s.display_name)} (${s.roles.map((r) => ROLE_LABEL[r] || r).join("، ")})</option>`).join("")}</select></label>
+        <label>الأولوية<select name="priority"><option>عادي</option><option>عاجل</option></select></label>
+        <label style="grid-column:1/-1">الموضوع<input name="subject" required placeholder="مثال: مطلوب بيان حالة"></label>
+        <label style="grid-column:1/-1">الرسالة<textarea name="body" rows="5" required placeholder="اكتب طلبك بالتفصيل، مثلا: محتاج بيان حالة لكل من…"></textarea></label>
+        <label style="grid-column:1/-1">بخصوص موظف (اختياري)<input id="mq" autocomplete="off" placeholder="اكتب الاسم أو الرقم القومي"><select id="mqs" size="5" style="display:none"></select></label>
+      </div><button class="btn">إرسال</button> <span id="mm"></span></form>`;
+    const f = $("#mf"); let empId = params.get("e") ? +params.get("e") : null, timer;
+    f.kind.onchange = () => { const u = f.kind.value === "user"; $("#toUserW").style.display = u ? "" : "none"; $("#toRoleW").style.display = u ? "none" : ""; };
+    const qi = $("#mq"), sl = $("#mqs");
+    qi.oninput = () => { empId = null; clearTimeout(timer); timer = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
+      let qb = sb.from("employees").select("id,full_name,national_id").eq("archived", false).limit(10);
+      qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+      const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 300); };
+    sl.onchange = () => { const e = sl._d[+sl.value]; empId = e.id; qi.value = e.full_name; sl.style.display = "none"; };
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const u = f.kind.value === "user";
+      const { data, error } = await sb.from("msg_threads").insert({ subject: f.subject.value.trim(), to_user: u ? f.to_user.value : null, to_role: u ? null : f.to_role.value,
+        priority: f.priority.value, employee_id: empId, created_by: state.profile.id }).select("id").single();
+      if (error) { $("#mm").textContent = "تعذّر: " + error.message; return; }
+      const r = await sb.from("msg_posts").insert({ thread_id: data.id, body: f.body.value.trim(), by_user: state.profile.id });
+      if (r.error) { $("#mm").textContent = "تعذّر: " + r.error.message; return; }
+      location.hash = `#/msg/${data.id}`;
+    };
+  }
+  async function pageMsg(id) {
+    const main = shell("#/msgs", `<div class="card"><div class="empty">جاري التحميل…</div></div>`);
+    await staff();
+    const [{ data: t }, { data: posts }] = await Promise.all([sb.from("msg_threads").select("*, employees(full_name,national_id)").eq("id", id).maybeSingle(), sb.from("msg_posts").select("*").eq("thread_id", id).order("at")]);
+    if (!t) { main.innerHTML = `<div class="card"><div class="msg err">الرسالة مش موجودة أو مش متاحة ليك.</div></div>`; return; }
+    await sb.from("msg_reads").upsert({ thread_id: t.id, user_id: state.profile.id, read_at: new Date().toISOString() });
+    msgBadge(true);
+    const me = state.profile.id;
+    main.innerHTML = `<div class="card"><div class="emp-head"><div><h2 style="margin:0">${esc(t.subject)}</h2>
+        <div class="hint">من ${esc(staffName(t.created_by))} ← ${toLabel(t)} ${t.priority === "عاجل" ? '<span class="badge bad">عاجل</span>' : ""} ${t.status === "closed" ? '<span class="badge ok">منتهية</span>' : ""}
+        ${t.employee_id ? ` — بخصوص <a href="#/employee/${t.employee_id}">${esc(t.employees ? t.employees.full_name : "")}</a>` : ""}</div></div>
+        <span class="no-print">${t.status === "open" ? `<button class="btn light" id="mClose">تم — إنهاء الطلب</button>` : `<button class="btn light" id="mOpen">إعادة فتح</button>`} <a class="btn light" href="#/msgs">رجوع</a></span></div>
+      <div style="margin-top:12px">${posts.map((p) => `<div style="max-width:78%;margin:8px ${p.by_user === me ? "0 8px auto" : "auto 8px 0"};background:${p.by_user === me ? "#e8f1fb" : "#f6f6f6"};border-radius:12px;padding:10px 14px">
+        <div class="hint"><b>${esc(staffName(p.by_user))}</b> — ${new Date(p.at).toLocaleString("ar-EG")}</div><div style="white-space:pre-wrap">${esc(p.body)}</div></div>`).join("")}</div>
+      <form id="rf3" class="no-print" style="margin-top:12px"><textarea name="body" rows="3" style="width:100%" placeholder="اكتب ردك…" required></textarea><button class="btn">إرسال الرد</button></form></div>`;
+    $("#rf3").onsubmit = async (e) => { e.preventDefault(); const { error } = await sb.from("msg_posts").insert({ thread_id: t.id, body: e.target.body.value.trim(), by_user: me }); if (error) return alertBox(error.message); route(); };
+    const c = $("#mClose"), o = $("#mOpen");
+    if (c) c.onclick = async () => { await sb.from("msg_threads").update({ status: "closed" }).eq("id", t.id); route(); };
+    if (o) o.onclick = async () => { await sb.from("msg_threads").update({ status: "open" }).eq("id", t.id); route(); };
+  }
+
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
     if (!m || !m.show()) { location.hash = "#/home"; return; }
@@ -2620,6 +2708,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/admin/audit") return pageAdminAudit(params);
     if (path === "#/sadir") return pageSadir(params);
     if (path === "#/inbox") return pageInbox();
+    if (path === "#/msgs") return pageMsgs(params);
+    const mm = path.match(/^#\/msg\/(\d+)$/);
+    if (mm) return pageMsg(mm[1]);
     if (path === "#/docs") return pageDocs(params);
     if (path === "#/lead") return pageLead(params);
     if (path === "#/acad") return pageAcad(params);
