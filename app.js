@@ -119,11 +119,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const MENU = [
     { href: "#/home", label: "الرئيسية", show: () => true },
     { href: "#/employees", label: "دليل العاملين", show: () => true },
-    { href: "#/leaves", label: "الإجازات", show: () => has("leaves"), soon: true },
-    { href: "#/secondments", label: "الندب", show: () => has("secondments"), soon: true },
-    { href: "#/penalties", label: "الجزاءات", show: () => has("penalties"), soon: true },
-    { href: "#/promotions", label: "الترقيات", show: () => has("promotions"), soon: true },
-    { href: "#/terminations", label: "إنهاء الخدمة", show: () => has("terminations"), soon: true },
+    { href: "#/leaves", label: "الإجازات", show: () => has("leaves") },
+    { href: "#/secondments", label: "الندب", show: () => has("secondments") },
+    { href: "#/penalties", label: "الجزاءات", show: () => has("penalties") },
+    { href: "#/promotions", label: "الترقيات", show: () => has("promotions") },
+    { href: "#/terminations", label: "إنهاء الخدمة", show: () => has("terminations") },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
 
@@ -177,7 +177,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : "شاشة " + m.label + " — قيد الإنشاء"}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : "تسجيل وتعديل وأرشفة " + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -272,7 +272,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     incentives_text: "الحوافز", eff_text: "تقارير الكفاية", seconded: "منتدب", loaned: "معار", special_leaves: "إجازات خاصة",
     appointment_date_year: "سنة التعيين", grade_date_year: "سنة المستوى", birth_date_year: "سنة الميلاد",
     import_review_status: "حالة الاستيراد القديمة", source_excel_row: "رقم الصف في ملف المصدر", created_at: "تاريخ الإضافة القديم" };
-  const ORG_LABEL = { sector: "القطاع", general_admin: "الإدارة العامة", sub_admin: "الإدارة الفرعية", section: "القسم", title: "المسمى", job: "الوظيفة",
+  const ORG_LABEL = { sector: "القطاع", general_admin: "الإدارة العامة", sub_admin: "الإدارة الفرعية", section: "القسم", title: "المسمى", job: "الوظيفة", job_with_grade: "الوظيفة بالدرجة",
     grade_text: "الدرجة", level_text: "المستوى" };
 
   const SECTIONS = [
@@ -514,6 +514,156 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">الأحدث</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">الأقدم</a>` : ""}</span></div>`;
   }
 
+
+  // ---------------------------------------------------------------- شاشات الأدوار (تسجيل وتعديل وأرشفة)
+  const LEAVE_TYPES = ["تحسين الدخل", "مرافقة الزوج أو الزوجة", "رعاية الطفل", "رعاية أسرة", "إجازة خاصة لظروف خاصة", "ترخيص بالعمل بعض الوقت", "إجازة جزء من الوقت", "إجازة خاصة بدون مرتب"];
+  const EGYPT_RX = /(مصر|القاهرة|الجيزة|اكتوبر|أكتوبر|المنوفية|الشرقية|الزقازيق|الإسكندرية|الاسكندرية|القليوبية|الدقهلية|الغربية|البحيرة|كفر الشيخ|دمياط|بورسعيد|الإسماعيلية|الاسماعيلية|السويس|الفيوم|بني سويف|المنيا|أسيوط|اسيوط|سوهاج|قنا|الأقصر|الاقصر|أسوان|اسوان|مطروح|سيناء|حلوان)/;
+  const ROLE_SCREENS = {
+    leaves: { title: "الإجازات", single: "إجازة", period: true, order: "start_date",
+      fields: [["leave_type", "نوع الإجازة", "list", LEAVE_TYPES, true], ["destination_country", "الدولة / المكان", "text"],
+        ["direction", "الاتجاه", "select", ["", "بالداخل", "بالخارج", "غير محدد"]], ["start_date", "من", "date"], ["end_date", "إلى", "date"],
+        ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"],
+        ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
+      cols: [["leave_type", "النوع"], ["direction", "الاتجاه"], ["destination_country", "الدولة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"]] },
+    secondments: { title: "الندب والإعارة", single: "ندب", period: true, order: "start_date",
+      fields: [["secondment_type", "النوع", "select", ["ندب", "إعارة"], true], ["direction", "الاتجاه", "select", ["", "من الجامعة إلى جهة أخرى", "إلى الجامعة", "داخلي"]],
+        ["source_entity", "من جهة", "text"], ["destination_entity", "إلى جهة", "text"], ["destination_country", "الدولة", "text"],
+        ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"],
+        ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
+      cols: [["secondment_type", "النوع"], ["direction", "الاتجاه"], ["destination_entity", "إلى جهة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"]] },
+    penalties: { title: "الجزاءات", single: "جزاء", order: "decision_date",
+      fields: [["penalty_type", "الجزاء", "list", ["خصم", "إنذار", "لوم", "تأجيل علاوة", "حرمان من نصف العلاوة"], true], ["deduction_days", "أيام الخصم", "number"],
+        ["reason", "السبب", "text"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["penalty_date", "تاريخ توقيع الجزاء", "date"],
+        ["authority_signed_by", "المعتمد", "list", ["رئيس الجامعة", "نائب رئيس الجامعة", "أمين الجامعة", "عميد كلية", "مدير عام"]], ["authority_approval_date", "تاريخ الاعتماد", "date"],
+        ["status", "الحالة", "select", ["ساري", "ممحو"]], ["erasure_date", "تاريخ المحو", "date"], ["notes", "ملاحظات", "textarea"]],
+      cols: [["penalty_type", "الجزاء"], ["deduction_days", "أيام"], ["reason", "السبب"], ["decision_number", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["status", "الحالة"]],
+      filters: [["", "الكل"], ["ساري", "سارية"], ["ممحو", "ممحوة"]] },
+    promotions: { title: "الترقيات", single: "ترقية", order: "effective_date",
+      fields: [["from_level", "من مستوى", "text"], ["to_level", "إلى مستوى", "list", ["الممتازة", "العالية", "مدير عام", "الاستشارية", "كبير", "الأول (أ)", "الأول (ب)", "الثاني (أ)", "الثاني (ب)", "الثالث (أ)", "الثالث (ب)", "الثالث (ج)", "الرابع (أ)", "الرابع (ب)", "الرابع (ج)", "الخامس (أ)", "الخامس (ب)", "الخامس (ج)", "السادس (أ)"], true],
+        ["effective_date", "تاريخ السريان", "date"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "text"], ["notes", "ملاحظات", "textarea"]],
+      cols: [["from_level", "من"], ["to_level", "إلى"], ["effective_date", "السريان", "date"], ["decision_number", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"]],
+      note: "تسجيل الترقية يحدّث المستوى الوظيفي وتاريخ المستوى في ملف الموظف تلقائيًا." },
+    terminations: { title: "إنهاء الخدمة", single: "قرار إنهاء خدمة", order: "termination_date",
+      fields: [["termination_type", "سبب الإنهاء", "list", ["الإحالة للمعاش لبلوغ سن الستين", "الاستقالة", "الوفاة", "الانقطاع عن العمل وفق الإجراءات القانونية", "العزل", "عدم اللياقة الصحية"], true],
+        ["termination_date", "تاريخ الإنهاء", "date", null, true], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"],
+        ["authority", "السلطة المختصة", "list", ["رئيس الجامعة"]], ["notes", "ملاحظات", "textarea"]],
+      cols: [["termination_type", "السبب"], ["termination_date", "تاريخ الإنهاء", "date"], ["decision_number", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة"]],
+      note: "تسجيل الإنهاء يجعل حالة الموظف «منتهية خدمته» تلقائيًا، وأرشفته تعيده «بالخدمة»." },
+  };
+  const PERIOD_FILTERS = [["active", "سارية اليوم"], ["soon", "تنتهي خلال 60 يومًا"], ["ended", "منتهية"], ["noend", "بدون تاريخ نهاية"], ["", "الكل"]];
+  const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+
+  async function pageRole(key, params) {
+    const cfg = ROLE_SCREENS[key];
+    if (!has(key)) { location.hash = "#/home"; return; }
+    document.title = cfg.title + " — نظام عمليات الموارد البشرية";
+    const f0 = params.has("f") ? params.get("f") : (cfg.period ? "active" : ""), q0 = params.get("q") || "", pg = Math.max(0, +params.get("p") || 0), PER = 50;
+    const filters = cfg.period ? PERIOD_FILTERS : (cfg.filters || [["", "الكل"]]);
+    const main = shell("#/" + key, `
+      <div class="card"><div class="emp-head"><h2>${cfg.title}</h2><button class="btn gold no-print" id="addBtn">+ تسجيل ${cfg.single}</button></div>
+        ${cfg.note ? `<p class="hint">${cfg.note}</p>` : ""}
+        <div id="formBox"></div>
+        <form id="rf" class="filters" style="grid-template-columns:2fr 1.2fr auto">
+          <label>بحث باسم الموظف أو رقمه القومي<input id="rq" value="${esc(q0)}"></label>
+          <label>عرض<select id="rfil">${filters.map(([v, l]) => `<option value="${v}" ${v === f0 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <button class="btn">عرض</button></form>
+        <div id="rlist"><div class="empty">جاري التحميل…</div></div></div>`);
+    $("#rf").addEventListener("submit", (e) => {
+      e.preventDefault(); const u = new URLSearchParams(); u.set("f", $("#rfil").value); if ($("#rq").value.trim()) u.set("q", $("#rq").value.trim());
+      location.hash = `#/${key}?` + u;
+    });
+    $("#addBtn").addEventListener("click", () => openForm(key, null, () => route()));
+
+    const t = today();
+    let qb = sb.from(key).select("*, employees!inner(id,full_name,national_id,work_entity)", { count: "exact" }).eq("archived", false);
+    if (cfg.period) {
+      if (f0 === "active") qb = qb.lte("start_date", t).gte("end_date", t);
+      if (f0 === "soon") qb = qb.gte("end_date", t).lte("end_date", addDays(60));
+      if (f0 === "ended") qb = qb.lt("end_date", t);
+      if (f0 === "noend") qb = qb.is("end_date", null);
+    } else if (f0) qb = qb.eq("status", f0);
+    const q = toEn(q0).trim();
+    if (/^\d{6,}$/.test(q)) qb = qb.like("employees.national_id", `%${q}%`);
+    else if (q) norm(q).split(" ").filter(Boolean).forEach((w) => { qb = qb.ilike("employees.full_name_norm", `%${w.replace(/[%_,()]/g, "")}%`); });
+    const { data, error, count } = await qb.order(cfg.order, { ascending: f0 === "soon", nullsFirst: false }).range(pg * PER, pg * PER + PER - 1);
+    if (!document.body.contains(main)) return;
+    const box = $("#rlist");
+    if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    if (!data.length) { box.innerHTML = `<div class="empty">لا توجد سجلات.</div>`; return; }
+    const link = (p) => { const u = new URLSearchParams(params); u.set("p", p); return `#/${key}?` + u; };
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
+      ${data.map((r, i) => `<tr><td><a href="#/employee/${r.employees.id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td>
+        <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${cell(r[k], kind)}</td>`).join("")}
+        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button></td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} سجل</span>
+        <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
+    box.querySelectorAll("button[data-act]").forEach((b) => b.addEventListener("click", async () => {
+      const r = data[+b.dataset.i];
+      if (b.dataset.act === "edit") return openForm(key, r, () => route());
+      if (!confirm(`أرشفة هذا السجل (${r.employees.full_name})؟ يختفي من القوائم ويبقى في سجل التدقيق.`)) return;
+      const { error: e2 } = await sb.from(key).update({ archived: true }).eq("id", r.id);
+      if (e2) alertBox("تعذّرت الأرشفة: " + e2.message); else route();
+    }));
+  }
+
+  function openForm(key, row, done) {
+    const cfg = ROLE_SCREENS[key], box = $("#formBox");
+    const input = ([k, label, type, opts, req]) => {
+      const v = row ? row[k] ?? "" : (k === "status" ? "ساري" : (k === "secondment_type" ? "ندب" : ""));
+      const r = req ? "required" : "";
+      if (type === "select") return `<label>${label}<select name="${k}" ${r}>${opts.map((o) => `<option value="${esc(o)}" ${String(v) === o ? "selected" : ""}>${o || "—"}</option>`).join("")}</select></label>`;
+      if (type === "list") return `<label>${label}<input name="${k}" list="dl_${k}" value="${esc(v)}" ${r}><datalist id="dl_${k}">${opts.map((o) => `<option value="${esc(o)}">`).join("")}</datalist></label>`;
+      if (type === "textarea") return `<label style="grid-column:1/-1">${label}<input name="${k}" value="${esc(v)}"></label>`;
+      return `<label>${label}<input name="${k}" type="${type === "date" ? "date" : type === "number" ? "number" : "text"}" value="${esc(v)}" ${r}></label>`;
+    };
+    box.innerHTML = `<div class="card" style="background:#fbf8ee;border-color:var(--gold)">
+      <h3>${row ? "تعديل " + cfg.single : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>
+      <form id="ef"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        ${row ? `<label>الموظف<input value="${esc(row.employees.full_name)} — ${esc(row.employees.national_id || "")}" disabled></label>`
+          : `<label style="grid-column:1/-1">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="empq" autocomplete="off" required><select id="emps" size="5" style="display:none"></select></label>`}
+        ${cfg.fields.map(input).join("")}</div>
+        <button class="btn">حفظ</button> <button type="button" class="btn light" id="fcancel">إلغاء</button></form></div>`;
+    box.scrollIntoView({ behavior: "smooth" });
+    $("#fcancel").addEventListener("click", () => { box.innerHTML = ""; });
+    let empId = row ? row.employee_id : null, timer;
+    if (!row) {
+      const qi = $("#empq"), sel = $("#emps");
+      qi.addEventListener("input", () => {
+        empId = null; clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const q = toEn(qi.value).trim(); if (q.length < 2) { sel.style.display = "none"; return; }
+          let qb = sb.from("employees").select("id,full_name,national_id,work_entity").eq("archived", false).limit(15);
+          qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((acc, w) => acc.ilike("full_name_norm", `%${w}%`), qb);
+          const { data } = await qb;
+          sel.innerHTML = (data || []).map((e) => `<option value="${e.id}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join("");
+          sel.style.display = data && data.length ? "" : "none";
+        }, 300);
+      });
+      sel.addEventListener("change", () => { empId = +sel.value; qi.value = sel.options[sel.selectedIndex].text; sel.style.display = "none"; });
+    }
+    const form = $("#ef");
+    if (key === "leaves") form.destination_country.addEventListener("change", () => {
+      const c = form.destination_country.value.trim();
+      if (c && !form.direction.value) form.direction.value = EGYPT_RX.test(c) ? "بالداخل" : (/جامع/.test(c) ? "غير محدد" : "بالخارج");
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = $("#fmsg");
+      if (!empId) { msg.innerHTML = `<div class="msg err">اختر الموظف من القائمة.</div>`; return; }
+      const rec = {};
+      cfg.fields.forEach(([k, , type]) => { const v = form[k].value.trim(); rec[k] = v === "" ? null : (type === "number" ? +v : v); });
+      if (rec.start_date && rec.end_date && rec.end_date < rec.start_date) { msg.innerHTML = `<div class="msg err">تاريخ النهاية قبل البداية.</div>`; return; }
+      if (key === "penalties" && rec.status === "ممحو" && !rec.erasure_date) { msg.innerHTML = `<div class="msg err">الجزاء الممحو يحتاج تاريخ المحو.</div>`; return; }
+      if (key === "promotions" && !row && !rec.from_level) {
+        const { data: emp } = await sb.from("employees").select("job_level").eq("id", empId).maybeSingle(); rec.from_level = emp ? emp.job_level : null;
+      }
+      const res = row ? await sb.from(key).update(rec).eq("id", row.id) : await sb.from(key).insert(Object.assign(rec, { employee_id: empId }));
+      if (res.error) { msg.innerHTML = `<div class="msg err">تعذّر الحفظ: ${esc(res.error.message)}</div>`; return; }
+      box.innerHTML = `<div class="msg ok">تم الحفظ.</div>`; setTimeout(done, 600);
+    });
+  }
+
   // ---------------------------------------------------------------- شاشات قيد الإنشاء
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
@@ -538,6 +688,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/password") return pagePassword();
     if (path === "#/admin") return pageAdminUsers();
     if (path === "#/admin/audit") return pageAdminAudit(params);
+    const rk = path.replace("#/", "");
+    if (ROLE_SCREENS[rk]) return pageRole(rk, params);
     return pageSoon(path);
   }
   window.addEventListener("hashchange", route);
