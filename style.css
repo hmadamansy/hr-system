@@ -114,3 +114,5 @@ details.legacy summary{cursor:pointer;color:var(--navy2);font-weight:600}
 .tab{padding:9px 18px;border-radius:8px 8px 0 0;color:var(--navy);text-decoration:none;font-weight:600;background:#f3f5f8;border:1px solid #e3e8ef;border-bottom:0}
 .tab.on{background:var(--navy);color:#fff}
 .tab .badge{background:#b42318;color:#fff}
+
+td .badge{white-space:nowrap}

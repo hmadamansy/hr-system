@@ -48,7 +48,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   });
 
   const ROLE_LABEL = { admin: "مدير النظام", leaves: "الإجازات", terminations: "إنهاء الخدمة", penalties: "الجزاءات",
-    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", service_docs: "وثائق الخدمة", viewer: "اطلاع فقط" };
+    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", service_docs: "وثائق الخدمة", leadership: "القيادات والإشرافية", viewer: "اطلاع فقط" };
   const state = { session: null, profile: null };
   const SETTINGS = {};  // إعدادات مشتركة من قاعدة البيانات
   async function loadSettings() {
@@ -59,7 +59,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const isAdmin = () => has("admin");
   const can = (r) => has(r) || has("viewer");  // يشوف (صاحب الدور أو اطلاع فقط)
   const canRead = { leaves: () => can("leaves"), secondments: () => can("secondments"), terminations: () => can("terminations"),
-    promotions: () => can("promotions"), penalties: () => can("penalties") || has("promotions"), correspondence: () => can("correspondence") };
+    promotions: () => can("promotions"), penalties: () => can("penalties") || has("promotions"), correspondence: () => can("correspondence"), leadership: () => can("leadership") };
 
   // ---------------------------------------------------------------- الخروج التلقائي
   let idleTimer;
@@ -133,6 +133,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/terminations", label: "إنهاء الخدمة", show: () => can("terminations") },
     { href: "#/sadir", label: "الصادر والوارد", show: () => can("correspondence") },
     { href: "#/docs", label: "وثائق الخدمة", show: () => can("service_docs") },
+    { href: "#/lead", label: "القيادات والإشرافية", show: () => can("leadership") },
     { href: "#/inbox", label: "موضوعاتي", show: () => true },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
@@ -196,6 +197,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (canRead.secondments()) cards.push(["ندب ساري اليوم", countOf("secondments", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t)), "#/secondments"]);
     if (canRead.penalties()) cards.push(["جزاءات سارية", countOf("penalties", (q) => q.eq("archived", false).eq("status", "ساري")), "#/penalties"]);
     if (canRead.terminations()) cards.push(["قرارات إنهاء خدمة", countOf("terminations", (q) => q.eq("archived", false)), "#/terminations"]);
+    if (canRead.leadership()) cards.push(["وظائف قيادية وإشرافية تنتهي خلال 60 يومًا أو منتهية", countOf("posts", (q) => q.eq("archived", false).lte("end_date", addDays(60))), "#/lead?t=alerts"]);
     inboxCache.t = 0; inboxBadge().then(() => {
       const el = $("#homeAlert"); if (!el || !inboxCache.n) return;
       el.innerHTML = `<a class="msg" href="#/inbox" style="display:block;text-decoration:none;background:${inboxCache.late ? "#fff1f0" : "#fffaeb"};border:1px solid ${inboxCache.late ? "#f04438" : "#f5b971"};color:#5a1d00">
@@ -205,7 +207,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home").map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -316,6 +318,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["السلطة", "authority"], ["ملاحظات", "notes"]] },
     { key: "topics", read: "correspondence", title: "الصادر والوارد", order: "reg_date", cols: [["النوع", "direction"], ["الرقم", "reg_no"], ["التاريخ", "reg_date", "date"],
       ["الموضوع", "subject"], ["الجهة", "party"], ["الحالة", "status", "tstat"], ["عند", "current_target"]] },
+    { key: "posts", read: "leadership", title: "الوظائف القيادية والإشرافية", order: "end_date", cols: [["الوظيفة", "title"], ["الجهة", "place"], ["المستوى", "level"],
+      ["طريقة الشغل", "mode"], ["من", "start_date", "date"], ["إلى", "end_date", "date"]] },
   ];
 
   function cell(v, kind) {
@@ -2005,6 +2009,279 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     });
   }
 
+
+  // ================================================================ الوظائف القيادية والإشرافية (الإدارية)
+  HEAD_DEF.leadership = "الأمانة الفنية للجنة القيادات";
+  const LEAD_DEF = { a1: "60", a2: "30", ret: "60", head2: "الأمانة الفنية للجنة القيادات", pres: "أ.د. السيد قنديل",
+    minister: "السيد الأستاذ الدكتور / عبد العزيز قنصوة — وزير التعليم العالى والبحث العلمى",
+    members: ["أ.د / حسام محمد كمال محمد محمود رفاعى | نائب رئيس الجامعة لشئون التعليم والطلاب", "أ.د / وليد محمد كمال الدين السروجى | نائب رئيس الجامعة لشئون خدمة المجتمع وتنمية البيئة",
+      "اللواء/ محمد عبدالحفيظ أبوشقة | امين جامعة العاصمة", "أ.د / أمل لطفى حسن جاب الله | عميد كلية الحقوق",
+      "أ.د / ممدوح زكى عويس | وكيل كلية التجارة وادارة الاعمال لشئون الدراسات العليا و البحوث", "أ / هشام رفعت خلف عبدالحميد | امين الجامعة المساعد"].join("\n") };
+  const LEAD_LBL = { a1: "التنبيه الأول قبل الانتهاء (يوم)", a2: "التنبيه العاجل قبل الانتهاء (يوم)", ret: "سن الإحالة للمعاش", head2: "السطر تحت الشعار",
+    pres: "رئيس الجامعة (للتوقيع)", minister: "الوزير (الاسم — الصفة)", members: "أعضاء لجنة القيادات (الاسم | الصفة في كل سطر)" };
+  const leadSet = (k) => SETTINGS["lead." + k] ?? LEAD_DEF[k];
+  const CATN = { lead: "الوظائف القيادية", sup: "الوظائف الإشرافية" };
+  const AUTH_TXT = { pm: "السيد رئيس مجلس الوزراء", min: "السيد وزير التعليم العالى والبحث العلمى", uni: "السيد الأستاذ الدكتور رئيس الجامعة", other: "" };
+  function authOf(r) {
+    const t = norm((r.title || "") + " " + (r.level || ""));
+    if (/امين كليه|امين الكليه/.test(t)) return "min";
+    if (/ممتاز|عالي|عاليه|رئيس الاداره المركزيه|رئيس اداره مركزيه|امين مساعد|امين الجامعه|امين جامعه|امين عام/.test(t)) return "pm";
+    return "min";
+  }
+  function postStatus(r) {
+    const n = r.end_date ? daysTo(r.end_date) : null, a1 = +leadSet("a1"), a2 = +leadSet("a2");
+    if (n === null) return { k: "na", t: "بدون تاريخ انتهاء", n, c: "#475467" };
+    if (n < 0) return { k: "expired", t: `منتهية منذ ${-n} يوم`, n, c: "#912018" };
+    if (n <= a2) return { k: "d30", t: `تنبيه عاجل — باقي ${n} يوم`, n, c: "#b42318" };
+    if (n <= a1) return { k: "d60", t: `تنبيه — باقي ${n} يوم`, n, c: "#b54708" };
+    return { k: "ok", t: "سارية", n, c: "#067647" };
+  }
+  const retireOf = (r) => r.birth_date ? iso(addY(D(r.birth_date), +leadSet("ret") || 60)) : "";
+  const retiresBefore = (r) => { const rd = retireOf(r); return rd && r.end_date && rd <= r.end_date; };
+  const endFrom = (start, years) => start && years > 0 ? iso(addD(addY(D(start), +years), -1)) : "";
+  const LEAD_COLS = [["الاسم", (r) => r.name], ["الوظيفة", (r) => r.title], ["الجهة / المكان", (r) => r.place], ["المستوى", (r) => r.level], ["طريقة الشغل", (r) => r.mode],
+    ["تاريخ التعيين / التكليف", (r) => dm(r.dec_date)], ["تاريخ شغل الوظيفة", (r) => dm(r.start_date)], ["تاريخ انتهاء المدة", (r) => dm(r.end_date)],
+    ["المتبقي (يوم)", (r) => { const s = postStatus(r); return s.n === null ? "" : s.n; }], ["الحالة", (r) => postStatus(r).t], ["تاريخ الميلاد", (r) => dm(r.birth_date)]];
+  let postsCache = null;
+  async function allPosts(force) {
+    if (!force && postsCache && Date.now() - postsCache.t < 30000) return postsCache.rows;
+    const rows = await fetchAll("posts", "*", (q) => q.eq("archived", false));
+    postsCache = { t: Date.now(), rows }; return rows;
+  }
+
+  const L_TABS = [["lead", "الوظائف القيادية"], ["sup", "الوظائف الإشرافية"], ["alerts", "التنبيهات"], ["docs", "المكاتبات والمحاضر"], ["stats", "الإحصائيات"], ["settings", "الإعدادات"]];
+  async function pageLead(params) {
+    if (!can("leadership")) { location.hash = "#/home"; return; }
+    document.title = "الوظائف القيادية والإشرافية — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "lead", ro = !has("leadership");
+    shell("#/lead", `<div class="card"><div class="emp-head"><h2>الوظائف القيادية والإشرافية${ro ? ' <span class="badge">اطلاع فقط</span>' : ""}</h2>
+      ${ro ? "" : `<button class="btn gold no-print" id="lAdd">+ إضافة</button>`}</div>
+      <div class="tabs no-print">${L_TABS.filter(([t]) => t !== "settings" || !ro).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/lead?t=${t}">${l}${t === "alerts" ? ' <span class="badge" id="lCnt" style="display:none"></span>' : ""}</a>`).join("")}</div>
+      <div id="lForm"></div><div id="lBox"><div class="empty">جاري التحميل…</div></div></div>`);
+    let rows; try { rows = await allPosts(true); } catch (err) { $("#lBox").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    const due = rows.filter((r) => ["expired", "d30", "d60"].includes(postStatus(r).k)).length, el = $("#lCnt");
+    if (el && due) { el.textContent = due.toLocaleString("ar-EG"); el.style.display = ""; }
+    if (!ro) $("#lAdd").onclick = () => postForm(null, tab === "sup" ? "sup" : "lead");
+    const box = $("#lBox");
+    if (tab === "alerts") return leadAlerts(box, rows, ro);
+    if (tab === "docs") return leadDocs(box, rows, params);
+    if (tab === "stats") return leadStats(box, rows);
+    if (tab === "settings" && !ro) return leadSettings(box);
+    return leadList(box, rows.filter((r) => r.cat === (tab === "sup" ? "sup" : "lead")), tab === "sup" ? "sup" : "lead", params, ro);
+  }
+
+  function postTable(list, ro, opts = {}) {
+    return `<div class="table-wrap"><table><thead><tr>${opts.sel ? `<th class="no-print"><input type="checkbox" id="selAll"></th>` : ""}<th>م</th>${LEAD_COLS.map((c) => `<th>${c[0]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
+      ${list.map((r, i) => { const s = postStatus(r); return `<tr>${opts.sel ? `<td class="no-print"><input type="checkbox" class="psel" value="${r.id}"></td>` : ""}<td>${i + 1}</td>
+        <td>${r.employee_id ? `<a href="#/employee/${r.employee_id}">${esc(r.name)}</a>` : esc(r.name)}${retiresBefore(r) ? `<div class="hint" style="color:#b42318">يبلغ المعاش ${dm(retireOf(r))} قبل نهاية المدة</div>` : ""}</td>
+        <td>${esc(r.title || "")}</td><td>${esc(r.place || "")}</td><td>${esc(r.level || "")}</td><td>${esc(r.mode || "")}</td><td>${dmy(r.dec_date)}</td><td>${dmy(r.start_date)}</td><td>${dmy(r.end_date)}</td>
+        <td>${s.n ?? ""}</td><td><span class="badge" style="background:${s.c};color:#fff">${s.t}</span></td><td>${dmy(r.birth_date)}</td>
+        <td class="no-print" style="white-space:nowrap">${ro ? "" : `<button class="btn light" data-ed="${r.id}">تعديل</button> <button class="btn light" data-rn="${r.id}">تجديد</button> `}<button class="btn light" data-hs="${r.id}">السجل</button></td></tr>`; }).join("")}
+      </tbody></table></div>`;
+  }
+  function bindPostTable(root, rows) {
+    root.querySelectorAll("[data-ed]").forEach((b) => b.onclick = () => postForm(rows.find((r) => r.id === +b.dataset.ed)));
+    root.querySelectorAll("[data-rn]").forEach((b) => b.onclick = () => renewForm([rows.find((r) => r.id === +b.dataset.rn)]));
+    root.querySelectorAll("[data-hs]").forEach((b) => b.onclick = () => postHistory(rows.find((r) => r.id === +b.dataset.hs)));
+    const sa = root.querySelector("#selAll"); if (sa) sa.onchange = () => root.querySelectorAll(".psel").forEach((c) => { c.checked = sa.checked; });
+  }
+  const selectedIds = (root) => [...root.querySelectorAll(".psel:checked")].map((c) => +c.value);
+
+  function leadList(box, list, cat, params, ro) {
+    const q = params.get("q") || "", f = params.get("f") || "all";
+    const FL = [["all", "الكل"], ["expired", "منتهية"], ["d30", "عاجل"], ["d60", "تنبيه"], ["ok", "سارية"], ["na", "بدون تاريخ"], ["ret", "يبلغ المعاش قبل نهاية المدة"]];
+    let L = list.filter((r) => f === "all" || (f === "ret" ? retiresBefore(r) : postStatus(r).k === f));
+    if (q) { const w = norm(q).split(" "); L = L.filter((r) => w.every((x) => norm(`${r.name} ${r.title} ${r.place} ${r.level}`).includes(x))); }
+    L.sort((a, b) => (a.end_date || "9999").localeCompare(b.end_date || "9999"));
+    box.innerHTML = `<form id="lf" class="filters" style="grid-template-columns:2fr 1fr auto"><label>بحث (الاسم، الوظيفة، الجهة)<input name="q" value="${esc(q)}"></label>
+      <label>الحالة<select name="f">${FL.map(([v, l]) => `<option value="${v}" ${v === f ? "selected" : ""}>${l}</option>`).join("")}</select></label><button class="btn">عرض</button></form>
+      <div class="no-print" style="margin:4px 0 10px">تصدير: <button class="btn light" data-x="pdf">PDF / طباعة</button> <button class="btn light" data-x="csv">Excel</button>
+        ${ro ? "" : ` &nbsp; للمحددين: <button class="btn light" id="lRen">تجديد جماعي</button>`} <button class="btn light" id="lDoc">مكاتبات ومحضر</button></div>
+      ${L.length ? postTable(L, ro, { sel: true }) : `<div class="empty">لا توجد سجلات.</div>`}<p class="hint">${L.length} سجل</p>`;
+    $("#lf").onsubmit = (e) => { e.preventDefault(); location.hash = `#/lead?t=${cat}&f=${e.target.f.value}&q=${encodeURIComponent(e.target.q.value.trim())}`; };
+    bindPostTable(box, L);
+    const data = () => L.map((r) => LEAD_COLS.map((c) => c[1](r) ?? ""));
+    box.querySelectorAll("[data-x]").forEach((b) => b.onclick = () => {
+      if (b.dataset.x === "csv") return downloadCsv(CATN[cat], LEAD_COLS.map((c) => c[0]), data());
+      const w = openDoc(CATN[cat]); fillDoc(w, CATN[cat], [reportPage({ key: "leadership", title: `بيان ${CATN[cat]}`, sub: `حتى ${dm(today())}`, cols: LEAD_COLS.map((c) => c[0]), rows: data() })], { landscape: true });
+    });
+    const rn = $("#lRen"); if (rn) rn.onclick = () => { const ids = selectedIds(box); if (!ids.length) return alertBox("حدد السجلات الأول."); renewForm(L.filter((r) => ids.includes(r.id))); };
+    $("#lDoc").onclick = () => { const ids = selectedIds(box); if (!ids.length) return alertBox("حدد السجلات الأول."); location.hash = `#/lead?t=docs&ids=${ids.join(",")}`; };
+  }
+
+  // ---------- إضافة / تعديل
+  function postForm(r, cat) {
+    const box = $("#lForm"), v = (k) => esc(r ? r[k] ?? "" : "");
+    box.innerHTML = `<form id="pf" class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">${r ? "تعديل" : "إضافة"} ${CATN[r ? r.cat : cat]}</h3>
+      <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        <label>التصنيف<select name="cat">${Object.entries(CATN).map(([k, l]) => `<option value="${k}" ${(r ? r.cat : cat) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label style="grid-column:span 2">الاسم (اختار من العاملين أو اكتب)<input id="pq" name="name" value="${v("name")}" required autocomplete="off"><select id="pqs" size="5" style="display:none"></select></label>
+        <label>النوع<select name="gender"><option value="ذكر" ${r && r.gender === "انثى" ? "" : "selected"}>ذكر</option><option value="انثى" ${r && r.gender === "انثى" ? "selected" : ""}>أنثى</option></select></label>
+        <label style="grid-column:span 2">الوظيفة<input name="title" value="${v("title")}"></label><label style="grid-column:span 2">الجهة / المكان<input name="place" value="${v("place")}"></label>
+        <label>المستوى الوظيفي<input name="level" value="${v("level")}" list="lvl"><datalist id="lvl">${["الممتازة", "العالية", "مدير عام", "الاستشارية", "كبير", "الأول (أ)", "الأول (ب)", "الثاني (أ)"].map((x) => `<option value="${x}">`).join("")}</datalist></label>
+        <label>طريقة الشغل<input name="mode" value="${v("mode")}" list="mds"><datalist id="mds"><option value="تعيين"><option value="تكليف"><option value="تجديد"><option value="ندب"></datalist></label>
+        <label>الوظيفة الأصلية<input name="orig_job" value="${v("orig_job")}"></label>
+        <label>جهة قرار التعيين<select name="auth_kind"><option value="">تلقائي حسب المستوى</option>${Object.entries({ pm: "رئيس مجلس الوزراء", min: "وزير التعليم العالى", uni: "رئيس الجامعة", other: "أخرى" }).map(([k, l]) => `<option value="${k}" ${r && r.auth_kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>رقم قرار التعيين<input name="auth_no" value="${v("auth_no")}"></label><label>سنة القرار<input name="auth_year" value="${v("auth_year")}"></label>
+        <label>رقم قرار الجامعة<input name="uni_no" value="${v("uni_no")}"></label><label>تاريخ قرار الجامعة<input type="date" name="uni_date" value="${v("uni_date")}"></label>
+        <label>تاريخ التعيين / التكليف<input type="date" name="dec_date" value="${v("dec_date")}"></label>
+        <label>تاريخ شغل الوظيفة<input type="date" name="start_date" value="${v("start_date")}"></label><label>المدة (سنين)<input type="number" name="years" min="1" max="6" value="${v("years") || 1}"></label>
+        <label>تاريخ انتهاء المدة<input type="date" name="end_date" value="${v("end_date")}"></label><label>تاريخ الميلاد<input type="date" name="birth_date" value="${v("birth_date")}"></label>
+        <label style="grid-column:1/-1">ملاحظات<input name="notes" value="${v("notes")}"></label></div>
+      <button class="btn">حفظ</button> <button type="button" class="btn light" id="pfc">إلغاء</button>${r ? ` <button type="button" class="btn light" id="pfa">أرشفة</button>` : ""}<span id="pfm"></span></form>`;
+    box.scrollIntoView({ behavior: "smooth" });
+    const f = $("#pf"); let empId = r ? r.employee_id : null, timer;
+    $("#pfc").onclick = () => { box.innerHTML = ""; };
+    const calc = () => { if (f.start_date.value && f.years.value) f.end_date.value = endFrom(f.start_date.value, +f.years.value); };
+    f.start_date.onchange = calc; f.years.onchange = calc;
+    const qi = $("#pq"), sl = $("#pqs");
+    qi.oninput = () => { empId = null; clearTimeout(timer); timer = setTimeout(async () => {
+      const q = qi.value.trim(); if (q.length < 3) { sl.style.display = "none"; return; }
+      const { data } = await norm(q).split(" ").reduce((a2, w) => a2.ilike("full_name_norm", `%${w}%`), sb.from("employees").select("id,full_name,national_id,gender,birth_date,job_title,job_level,work_entity,department").eq("archived", false).limit(12));
+      sl._d = data || []; sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.work_entity || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 300); };
+    sl.onchange = () => { const e = sl._d[+sl.value]; empId = e.id; qi.value = e.full_name; sl.style.display = "none";
+      if (e.gender) f.gender.value = /^ان/.test(norm(e.gender)) ? "انثى" : "ذكر"; if (e.birth_date) f.birth_date.value = e.birth_date;
+      if (!f.level.value && e.job_level) f.level.value = e.job_level; if (!f.place.value) f.place.value = e.department || e.work_entity || ""; if (!f.orig_job.value) f.orig_job.value = e.job_title || ""; };
+    if (r && $("#pfa")) $("#pfa").onclick = async () => { if (!confirm("أرشفة السجل؟")) return; await sb.from("posts").update({ archived: true }).eq("id", r.id); route(); };
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const rec = { employee_id: empId };
+      ["cat", "name", "gender", "title", "place", "level", "mode", "orig_job", "auth_kind", "auth_no", "auth_year", "uni_no", "uni_date", "dec_date", "start_date", "years", "end_date", "birth_date", "notes"]
+        .forEach((k) => { const x = f[k].value.trim(); rec[k] = x === "" ? null : (k === "years" ? +x : x); });
+      const res = r ? await sb.from("posts").update(rec).eq("id", r.id) : await sb.from("posts").insert(rec);
+      if (res.error) { $("#pfm").innerHTML = ` <span style="color:#b42318">${esc(res.error.message)}</span>`; return; }
+      route();
+    };
+  }
+
+  // ---------- التجديد (فردي أو جماعي): المدة الجديدة تبدأ اليوم التالي لنهاية الحالية
+  function renewForm(list) {
+    const box = $("#lForm");
+    box.innerHTML = `<form id="rnf" class="card" style="background:#eef6ff;border-color:#175cd3;padding:16px"><h3 style="margin-top:0">تجديد ${list.length} ${list.length === 1 ? "سجل" : "سجلات"}</h3>
+      <div class="filters" style="grid-template-columns:repeat(4,1fr)"><label>مدة التجديد (سنين)<input type="number" name="years" value="1" min="1" max="6"></label>
+        <label>رقم قرار التجديد<input name="dec_no"></label><label>تاريخ القرار<input type="date" name="dec_date"></label><label>ملاحظات<input name="notes"></label></div>
+      <div id="rnp"></div><button class="btn">تطبيق التجديد</button> <button type="button" class="btn light" id="rnc">إلغاء</button></form>`;
+    box.scrollIntoView({ behavior: "smooth" });
+    const f = $("#rnf");
+    const plan = () => list.map((r) => { const ns = r.end_date ? iso(addD(D(r.end_date), 1)) : (r.start_date || today()); return { r, ns, ne: endFrom(ns, +f.years.value || 1) }; });
+    const show = () => { $("#rnp").innerHTML = `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>الوظيفة</th><th>المدة الحالية</th><th>المدة الجديدة</th><th></th></tr></thead><tbody>
+      ${plan().map((p) => `<tr><td>${esc(p.r.name)}</td><td>${esc(p.r.title || "")}</td><td>${dmy(p.r.start_date)} ← ${dmy(p.r.end_date)}</td><td><b>${dmy(p.ns)} ← ${dmy(p.ne)}</b></td>
+        <td>${p.r.birth_date && retireOf(p.r) <= p.ne ? `<span class="badge bad">يبلغ المعاش ${dm(retireOf(p.r))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`; };
+    f.years.oninput = show; show();
+    $("#rnc").onclick = () => { box.innerHTML = ""; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      for (const p of plan()) {
+        const t = await sb.from("post_terms").insert({ post_id: p.r.id, old_start: p.r.start_date, old_end: p.r.end_date, new_start: p.ns, new_end: p.ne, years: +f.years.value || 1,
+          dec_no: f.dec_no.value.trim() || null, dec_date: f.dec_date.value || null, notes: f.notes.value.trim() || null });
+        if (t.error) return alertBox(`تعذّر (${p.r.name}): ${t.error.message}`);
+        const u = await sb.from("posts").update({ start_date: p.ns, end_date: p.ne, years: +f.years.value || 1, mode: "تجديد" }).eq("id", p.r.id);
+        if (u.error) return alertBox(`تعذّر (${p.r.name}): ${u.error.message}`);
+      }
+      route();
+    };
+  }
+  async function postHistory(r) {
+    const { data } = await sb.from("post_terms").select("*").eq("post_id", r.id).order("at", { ascending: false });
+    $("#lForm").innerHTML = `<div class="card" style="padding:14px"><div class="emp-head"><h3 style="margin:0">سجل تجديدات: ${esc(r.name)}</h3><button class="btn light" id="hc">إغلاق</button></div>
+      ${(data || []).length ? `<table><thead><tr><th>تاريخ التسجيل</th><th>المدة القديمة</th><th>المدة الجديدة</th><th>القرار</th><th>ملاحظات</th></tr></thead><tbody>
+      ${data.map((t) => `<tr><td>${new Date(t.at).toLocaleDateString("ar-EG")}</td><td>${dmy(t.old_start)} ← ${dmy(t.old_end)}</td><td>${dmy(t.new_start)} ← ${dmy(t.new_end)}</td><td>${esc(t.dec_no || "")} ${dmy(t.dec_date)}</td><td>${esc(t.notes || "")}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">لا توجد تجديدات مسجلة بالسيستم.</p>`}</div>`;
+    $("#hc").onclick = () => { $("#lForm").innerHTML = ""; };
+  }
+
+  // ---------- التنبيهات
+  function leadAlerts(box, rows, ro) {
+    const G = [["منتهية المدة ولم تُجدد", "#912018", rows.filter((r) => postStatus(r).k === "expired")], [`تنبيه عاجل (باقي ${leadSet("a2")} يوم أو أقل)`, "#b42318", rows.filter((r) => postStatus(r).k === "d30")],
+      [`تنبيه (باقي ${leadSet("a1")} يوم أو أقل)`, "#b54708", rows.filter((r) => postStatus(r).k === "d60")], ["يبلغون سن المعاش قبل نهاية المدة", "#6941c6", rows.filter(retiresBefore)],
+      ["بدون تاريخ انتهاء (كمّل البيانات)", "#475467", rows.filter((r) => postStatus(r).k === "na")]];
+    box.innerHTML = G.map(([l, c, L], gi) => `<div class="card" style="border-right:5px solid ${c};padding:12px 16px" data-gi="${gi}"><div class="emp-head"><h3 style="color:${c};margin:0">${l} <span class="badge" style="background:${c};color:#fff">${L.length}</span></h3>
+      ${L.length ? `<span class="no-print"><button class="btn light" data-a="pdf">كشف PDF/Word</button>${ro ? "" : ` <button class="btn light" data-a="ren">تجديد المحددين</button>`} <button class="btn gold" data-a="doc">مكاتبات ومحضر للمحددين</button></span>` : ""}</div>
+      ${L.length ? postTable(L.sort((a, b) => (a.end_date || "").localeCompare(b.end_date || "")).map((r) => Object.assign(r, { _cat: CATN[r.cat] })), ro, { sel: true }).replace(/id="selAll"/g, `class="selG"`) : `<p class="hint">لا يوجد. ✓</p>`}</div>`).join("");
+    box.querySelectorAll("[data-gi]").forEach((card) => {
+      const L = G[+card.dataset.gi][2]; bindPostTable(card, L);
+      const sg = card.querySelector(".selG"); if (sg) sg.onchange = () => card.querySelectorAll(".psel").forEach((c) => { c.checked = sg.checked; });
+      card.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => {
+        const ids = selectedIds(card), pick = ids.length ? L.filter((r) => ids.includes(r.id)) : L;
+        if (b.dataset.a === "pdf") { const w = openDoc("كشف"); return fillDoc(w, G[+card.dataset.gi][0], [reportPage({ key: "leadership", title: G[+card.dataset.gi][0], sub: `حتى ${dm(today())}`, cols: ["التصنيف", ...LEAD_COLS.map((c) => c[0])], rows: pick.map((r) => [CATN[r.cat], ...LEAD_COLS.map((c) => c[1](r) ?? "")]) })], { landscape: true }); }
+        if (b.dataset.a === "ren") return renewForm(pick);
+        location.hash = `#/lead?t=docs&ids=${pick.map((r) => r.id).join(",")}`;
+      });
+    });
+  }
+
+  // ---------- مكاتبة الوزير ومحضر لجنة القيادات (نفس صياغة منظومتك)
+  const LEAD_DOC_CSS = `.ld{font-family:"AL-Mateen","Andalus","Simplified Arabic","Traditional Arabic",serif;font-size:16pt;line-height:1.9}
+    .ld .mn{text-align:center;font-weight:bold;font-size:17pt}.ld .sm{font-family:"Simplified Arabic","Traditional Arabic",serif;font-size:12pt;line-height:1.6}
+    .ld ol{margin:4px 0;padding-right:28px}.ld table.d td,.ld table.d th{font-size:12pt}`;
+  function leadHead() {
+    return `<table class="lh"><tr><td style="width:32mm"><img src="${LOGO()}" style="height:24mm"></td><td class="hd">جامعة العاصمة<br>${esc(leadSet("head2"))}</td><td></td></tr></table><hr>`;
+  }
+  const presSig = (p) => /السيد قنديل/.test(norm(p)) ? "أ.د. السيــــد قنديــــل" : p;
+  function letterPage(r, s) {
+    const f = r.gender === "انثى", [m1, m2] = leadSet("minister").split("—").map((x) => x.trim()), k = r.auth_kind || authOf(r);
+    const year = r.auth_year || (r.dec_date ? r.dec_date.slice(0, 4) : "");
+    const items = [`صورة قرار ${AUTH_TXT[k]} رقم ${r.auth_no || "----"} لسنة ${year || "-----"}`, `صورة قرار الجامعة رقم ${r.uni_no || "----"} بتاريخ ${r.uni_date ? dm(r.uni_date) : "------"}`,
+      "صورة محضر اجتماع لجنة القيادات بالموافقة على التجديد", "صورة بيان الحالة الوظيفية",
+      "شهادة قانونية من الإدارة العامة للإدارة القانونية بعدم إلاحاله إلى مجلس التأديب بالجامعة أو المحكمة التأديبية أو الجنائية أو الإيقاف عن العمل",
+      "صورة بطاقة الرقم القومى", "صورة شخصية حديثة", "بطاقة وصف الوظيفة", "الإنجازات + مقترح التطوير المقدم من " + (f ? "سيادتها" : "سيادته"),
+      "البيانات الأساسية والوظيفية لتقديمها إلى هيئة الرقابة الإدارية", "نتيجة إجراء تحليل عدم ثبوت تعاطى المخدرات"];
+    return `<div class="pg ld">${leadHead()}<p class="mn">${esc(m1 || "")}</p><p class="mn">${esc(m2 || "")}</p><p><b>تحية طيبة وبعد ,,,</b></p>
+      <p class="j" style="text-indent:2em">أتشرف بأن أرسل لسيادتكم المستندات الخاصة ${f ? "بالسيدة" : "بالسيد"} / <b>${esc(r.name)}</b> / <b>${esc(r.title || "")}</b> حيث وقع اختيار اللجنة الدائمة للقيادات من المستوى الوظيفى " ${esc(r.level || s.level)} " بجلستها المنعقدة يوم ${esc(s.day)} الموافق ${s.date} على التجديد ${f ? "لسيادتها" : "لسيادته"} ${esc(s.dur)} .</p>
+      <p><b>والأوراق المرفقة هى :</b></p><ol>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>
+      <p style="text-indent:4em"><b>مع خالص تمنياتى وأرق تحياتى ودعائى لكم بدوام الصحة</b></p><p style="text-indent:6em"><b>وتفضلوا بقبول فائق الإحترام ...</b></p>
+      <table class="sg"><tr><td style="width:50%"></td><td>رئيس الجامعة<br><br>" ${esc(presSig(leadSet("pres")))} "</td></tr></table></div>`;
+  }
+  function minutesPage(L, s) {
+    const mem = leadSet("members").split("\n").filter(Boolean).map((m) => m.split("|").map((x) => x.trim()));
+    const presName = leadSet("pres").replace(/^أ\.?\s*د\.?\s*/, "").trim();
+    return `<div class="pg ld">${leadHead()}<p class="mn">محضر اجتماع</p><p class="mn">اللجنة الدائمة لاختيار القيادات من المستوى الوظيفي " ${esc(s.level)} "</p><p class="mn"><u>المنعقدة يوم ${esc(s.day)} الموافق ${s.date}</u></p>
+      <p class="sm j">• اجتمعت اللجنة الدائمة لاختيار القيادات بالمستوى الوظيفي " ${esc(s.level)} " يوم ${esc(s.day)} الموافق ${s.date} بمكتب السيد الاستاذ الدكتور/ ${esc(presName)} رئيس الجامعة ورئيس اللجنة الدائمة لاختيار القيادات وعضوية كل من:</p>
+      <table class="d"><tbody>${mem.map((m) => `<tr><td><b>${esc(m[0])}</b></td><td class="c">${esc(m[1] || "")}</td><td class="c">عضواً</td></tr>`).join("")}</tbody></table>
+      <p class="sm">• وقد تولى أمانة اللجنة السيد / ${esc(s.sec)} وذلك للنظر فى الموضوعات الأتية :</p><p class="sm">• أولاً :  دراسة تقارير الإنجازات المقدمة من :</p>
+      <table class="d r"><tr><th>م</th><th>الإســـــــــــــــم</th><th>الوظيفة</th><th>تاريخ الميلاد</th><th>تاريخ انتهاء الوظيفة</th></tr>
+        ${L.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c">${esc(r.name)}</td><td class="c">${esc(r.title || "")}</td><td class="c">${dm(r.birth_date)}</td><td class="c">${dm(r.end_date)}</td></tr>`).join("")}</table>
+      <p class="sm"><u>وذلك للنظر فى التجديد لسيادتهم مدة أخرى</u></p><p class="sm">ثانياً : ما يستجد من أعمال .</p>
+      <p class="sm j"><b>ثالثاً : </b><b>وقد تدارست اللجنة موضوع التجديد وقررت الموافقة على تقارير الإنجازات المقدمة منهم واعتبرتها مرضية وقررت التجديد لسيادتهم لشغل الوظائف المبينه قرين كل منهم من المستوى الوظيفى " ${esc(s.level)} " ${esc(s.dur)} .</b></p>
+      <table style="width:80%;margin-top:10px" class="sm"><tr><th>الاســـــــــم</th><th>التوقيع</th></tr>${mem.map((m) => `<tr><td><b>${esc(m[0])}</b></td><td class="c">...............................</td></tr>`).join("")}</table>
+      <table class="sg"><tr><td style="width:50%"></td><td>رئيس الجامعة<br>ورئيس اللجنة الدائمة لاختيار القيادات<br><br>" ${esc(presSig(leadSet("pres")))} "</td></tr></table></div>`;
+  }
+  function leadDocs(box, rows, params) {
+    const pre = (params.get("ids") || "").split(",").filter(Boolean).map(Number);
+    const cand = rows.filter((r) => pre.length ? pre.includes(r.id) : ["expired", "d30", "d60"].includes(postStatus(r).k));
+    box.innerHTML = `<p class="hint">حدد الأسماء واكتب بيانات جلسة لجنة القيادات، وبعدين اطلع <b>مكاتبة السيد الوزير</b> (مكاتبة لكل اسم) أو <b>محضر اجتماع اللجنة</b> (محضر واحد بكل الأسماء). الصياغة نفس منظومتك القديمة، وتقدر تعدّل أي كلمة قبل الطباعة.</p>
+      <form id="sf" class="filters" style="grid-template-columns:repeat(5,1fr)"><label>يوم الجلسة<input name="day" list="days"><datalist id="days">${["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس"].map((d) => `<option value="${d}">`).join("")}</datalist></label>
+        <label>تاريخ الجلسة<input type="date" name="date"></label><label>المستوى الوظيفي<input name="level" list="lvl2"><datalist id="lvl2"><option value="مدير عام"><option value="الممتازة"><option value="العالية"></datalist></label>
+        <label>أمين اللجنة<input name="sec"></label><label>مدة التجديد<input name="dur" value="لمدة عام"></label></form>
+      <div class="no-print" style="margin:8px 0"><button class="btn gold" id="dL">مكاتبات السيد الوزير</button> <button class="btn gold" id="dM">محضر اجتماع اللجنة</button></div>
+      ${cand.length ? postTable(cand, true, { sel: true }) : `<div class="empty">مفيش أسماء: حددهم من القوائم أو التنبيهات.</div>`}`;
+    box.querySelectorAll(".psel").forEach((c) => { c.checked = true; }); const sa = $("#selAll"); if (sa) { sa.checked = true; sa.onchange = () => box.querySelectorAll(".psel").forEach((c) => { c.checked = sa.checked; }); }
+    const sess = () => { const f = $("#sf"); return { day: f.day.value || "..........", date: f.date.value ? dm(f.date.value) : "....../....../........", level: f.level.value || "..........", sec: f.sec.value || "..............................", dur: f.dur.value }; };
+    const pick = () => { const ids = selectedIds(box); return cand.filter((r) => ids.includes(r.id)); };
+    $("#dL").onclick = () => { const L = pick(); if (!L.length) return alertBox("حدد اسم واحد على الأقل."); const s = sess(), w = openDoc("مكاتبات");
+      fillDoc(w, "مكاتبات السيد الوزير", [`<style>${LEAD_DOC_CSS}</style>`, ...L.map((r) => letterPage(r, s))]); };
+    $("#dM").onclick = () => { const L = pick(); if (!L.length) return alertBox("حدد اسم واحد على الأقل."); const s = sess(), w = openDoc("محضر");
+      fillDoc(w, "محضر اجتماع لجنة القيادات", [`<style>${LEAD_DOC_CSS}</style>`, minutesPage(L, s)]); };
+  }
+
+  function leadStats(box, rows) {
+    const cards = [["الوظائف القيادية", rows.filter((r) => r.cat === "lead").length], ["الوظائف الإشرافية", rows.filter((r) => r.cat === "sup").length],
+      ["منتهية", rows.filter((r) => postStatus(r).k === "expired").length], ["تنتهي خلال " + leadSet("a1") + " يوم", rows.filter((r) => ["d30", "d60"].includes(postStatus(r).k)).length], ["يبلغون المعاش قبل نهاية المدة", rows.filter(retiresBefore).length]];
+    const parts = [["حسب الحالة", countBy(rows, (r) => postStatus(r).t.replace(/\d+/g, "").replace(/— باقي\s+يوم|منذ\s+يوم/, "").trim())], ["حسب المستوى", countBy(rows, (r) => r.level)],
+      ["حسب طريقة الشغل", countBy(rows, (r) => r.mode)], ["حسب سنة انتهاء المدة", countBy(rows, (r) => (r.end_date || "").slice(0, 4) || "بدون").sort((a, b) => a[0].localeCompare(b[0]))]];
+    box.innerHTML = `<div class="stats">${cards.map(([l, v]) => `<div class="stat"><b>${v.toLocaleString("ar-EG")}</b><span>${l}</span></div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">${parts.map(([t, e]) => bars(t, e)).join("")}</div>`;
+  }
+  function leadSettings(box) {
+    box.innerHTML = `<p class="hint">مشتركة لكل الأجهزة.</p><form id="lsf" class="filters" style="grid-template-columns:1fr 1fr 1fr">
+      ${Object.keys(LEAD_DEF).map((k) => `<label ${k === "members" || k === "minister" ? 'style="grid-column:1/-1"' : ""}>${LEAD_LBL[k]}${k === "members" ? `<textarea name="${k}" rows="7">${esc(leadSet(k))}</textarea>` : `<input name="${k}" value="${esc(leadSet(k))}">`}</label>`).join("")}
+      <div style="grid-column:1/-1"><button class="btn">حفظ</button> <span id="lsm"></span></div></form>`;
+    $("#lsf").onsubmit = async (e) => {
+      e.preventDefault(); const rows = Object.keys(LEAD_DEF).map((k) => ({ key: "lead." + k, value: e.target[k].value.trim() || LEAD_DEF[k] }));
+      const { error } = await sb.from("app_settings").upsert(rows);
+      if (error) { $("#lsm").textContent = "تعذّر: " + error.message; return; }
+      rows.forEach((r) => { SETTINGS[r.key] = r.value; }); $("#lsm").textContent = "تم الحفظ ✓";
+    };
+  }
+
   function pageSoon(hash) {
     const m = MENU.find((x) => x.href === hash);
     if (!m || !m.show()) { location.hash = "#/home"; return; }
@@ -2031,6 +2308,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/sadir") return pageSadir(params);
     if (path === "#/inbox") return pageInbox();
     if (path === "#/docs") return pageDocs(params);
+    if (path === "#/lead") return pageLead(params);
     const tm = path.match(/^#\/topic\/(\d+)$/);
     if (tm) return pageTopic(tm[1]);
     const rk = path.replace("#/", "");
