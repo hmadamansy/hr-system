@@ -13,11 +13,18 @@ jobs:
       - name: Backup all tables (encrypted)
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           ZIP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
         run: |
           python - <<'PY'
-          import os, io, datetime, psycopg, pyzipper
-          url, pw = os.environ["DB_URL"], os.environ["ZIP_PASSWORD"].encode()
+          import os, io, re, datetime, psycopg, pyzipper
+          from urllib.parse import quote
+          url, pw = os.environ["DB_URL"].strip(), os.environ["ZIP_PASSWORD"].encode()
+          dbpw = os.environ.get("DB_PASSWORD", "")
+          ph = re.search(r"\[YOUR[-_A-Z]*\]", url)
+          if ph:
+              if not dbpw: raise SystemExit("DB_PASSWORD secret is missing")
+              url = url.replace(ph.group(0), quote(dbpw, safe=""))
           name = "hr-backup-" + datetime.date.today().isoformat() + ".zip"
           with psycopg.connect(url, connect_timeout=30) as c, pyzipper.AESZipFile(name, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
               z.setpassword(pw)
