@@ -162,7 +162,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 25</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 26</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
@@ -329,7 +329,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const SECTIONS = [
     { key: "leaves", title: "الإجازات", order: "start_date", cols: [["النوع", "leave_type"], ["الاتجاه", "direction"], ["الدولة / المكان", "destination_country"],
       ["من", "start_date", "date"], ["إلى", "end_date", "date"], ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["المرحلة", "stage"], ["ملاحظات", "notes"]] },
-    { key: "secondments", title: "الندب والإعارة", order: "start_date", cols: [["النوع", "secondment_type"], ["الاتجاه", "direction"], ["من جهة", "source_entity"],
+    { key: "secondments", title: "الندب", order: "start_date", cols: [["النوع", "secondment_type"], ["الاتجاه", "direction"], ["من جهة", "source_entity"],
       ["إلى جهة", "destination_entity"], ["من", "start_date", "date"], ["إلى", "end_date", "date"], ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["ملاحظات", "notes"]] },
     { key: "penalties", title: "الجزاءات", order: "decision_date", cols: [["الجزاء", "penalty_type"], ["أيام الخصم", "deduction_days"], ["السبب", "reason"],
       ["رقم القرار", "decision_number"], ["تاريخ القرار", "decision_date", "date"], ["المعتمد", "authority_signed_by"], ["الحالة", "status"], ["تاريخ المحو", "erasure_date", "date"]] },
@@ -579,17 +579,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
 
   // ---------------------------------------------------------------- شاشات الأدوار (تسجيل وتعديل وأرشفة)
-  const LEAVE_TYPES = ["تحسين الدخل", "مرافقة الزوج أو الزوجة", "رعاية الطفل", "رعاية أسرة", "إجازة خاصة لظروف خاصة", "ترخيص بالعمل بعض الوقت", "إجازة جزء من الوقت", "إجازة خاصة بدون مرتب"];
+  const LEAVE_TYPES = ["تحسين الدخل", "إعارة", "مرافقة الزوج أو الزوجة", "رعاية الطفل", "رعاية أسرة", "إجازة خاصة لظروف خاصة", "ترخيص بالعمل بعض الوقت", "إجازة جزء من الوقت", "إجازة خاصة بدون مرتب"];
   const EGYPT_RX = /(مصر|القاهرة|الجيزة|اكتوبر|أكتوبر|المنوفية|الشرقية|الزقازيق|الإسكندرية|الاسكندرية|القليوبية|الدقهلية|الغربية|البحيرة|كفر الشيخ|دمياط|بورسعيد|الإسماعيلية|الاسماعيلية|السويس|الفيوم|بني سويف|المنيا|أسيوط|اسيوط|سوهاج|قنا|الأقصر|الاقصر|أسوان|اسوان|مطروح|سيناء|حلوان)/;
   const ROLE_SCREENS = {
     leaves: { title: "الإجازات", single: "إجازة", period: true, order: "start_date",
-      fields: [["leave_type", "نوع الإجازة", "list", LEAVE_TYPES, true], ["destination_country", "الدولة / المكان", "text"],
+      fields: [["leave_type", "نوع الإجازة", "list", LEAVE_TYPES, true], ["destination_country", "الدولة / المكان", "text"], ["destination_entity", "الجهة (المعار إليها / جهة العمل)", "text"],
         ["direction", "الاتجاه", "select", ["", "بالداخل", "بالخارج", "غير محدد"]], ["start_date", "من", "date"], ["end_date", "إلى", "date"],
         ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"],
         ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
       cols: [["leave_type", "النوع"], ["direction", "الاتجاه"], ["destination_country", "الدولة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"]] },
-    secondments: { title: "الندب والإعارة", single: "ندب", period: true, order: "start_date",
-      fields: [["secondment_type", "النوع", "select", ["ندب", "إعارة"], true], ["direction", "الاتجاه", "select", ["", "من الجامعة إلى جهة أخرى", "إلى الجامعة", "داخلي"]],
+    secondments: { title: "الندب", single: "ندب", period: true, order: "start_date",
+      fields: [["secondment_type", "النوع", "select", ["ندب"], true], ["direction", "الاتجاه", "select", ["", "من الجامعة إلى جهة أخرى", "إلى الجامعة", "داخلي"]],
         ["source_entity", "من جهة", "text"], ["destination_entity", "إلى جهة", "text"], ["destination_country", "الدولة", "text"],
         ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"],
         ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
@@ -652,7 +652,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   // ---------- الترويسة والتوقيعات (تتعدل من تبويب المذكرات والقرارات وتتحفظ على الجهاز)
   const HEAD_DEF = {
     leaves: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية / {الكادر}\nقسم الاجازات الخاصة والإعارات",
-    secondments: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية / {الكادر}\nقسم الندب والإعارات",
+    secondments: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية / {الكادر}\nقسم الندب",
     penalties: "الإدارة العامة لعمليات الموارد البشرية\nقسم الجزاءات",
     promotions: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية\nقسم الترقيات",
     terminations: "الإدارة العامة لعمليات الموارد البشرية\nإدارة الشئون الوظيفية\nقسم إنهاء الخدمة",
@@ -1204,7 +1204,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   };
   function tabDocs(key, box) {
     const cfg = ROLE_SCREENS[key];
-    const typeField = { leaves: ["leave_type", "نوع الإجازة", LEAVE_TYPES], secondments: ["secondment_type", "النوع", ["ندب", "إعارة"]],
+    const typeField = { leaves: ["leave_type", "نوع الإجازة", LEAVE_TYPES], secondments: ["secondment_type", "النوع", ["ندب"]],
       penalties: ["penalty_type", "الجزاء", ROLE_SCREENS.penalties.fields[0][3]], terminations: ["termination_type", "سبب الإنهاء", ROLE_SCREENS.terminations.fields[0][3]],
       promotions: ["to_level", "إلى مستوى", ROLE_SCREENS.promotions.fields[1][3]] }[key];
     box.innerHTML = `<div class="card" style="padding:14px 18px"><h3 style="margin-top:0">إنشاء مذكرة أو قرار</h3>
@@ -1941,7 +1941,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ["الكادر", X(e.cadre), "نوع التعيين", X(e.funding)], ["المسمى الوظيفي", X(e.job_title), "الدرجة المالية", X(e.job_level)],
         ["تاريخ شغلها", arD(e.grade_date), "تاريخ الإحالة على المعاش", retire]]) + old("hire_text", "بيانات التعيين كما بالملف"))}
       ${sec("جهات العمل", tbl(["جهة العمل", "من", "إلى"], e.work_entity ? [[X(e.work_entity), arD(e.appointment_date), d.term ? arD(d.term.termination_date) : "حتى الآن"]] : []))}
-      ${sec("بيانات الانتدابات والإعارات", tbl(["النوع", "الجهة", "من", "إلى", "القرار"], d.secs.map((r) => [X(r.secondment_type), X(r.destination_entity || r.source_entity), arD(r.start_date), arD(r.end_date), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا يوجد انتدابات") + old("secondments_text"))}
+      ${sec("بيانات الانتدابات", tbl(["النوع", "الجهة", "من", "إلى", "القرار"], d.secs.map((r) => [X(r.secondment_type), X(r.destination_entity || r.source_entity), arD(r.start_date), arD(r.end_date), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا يوجد انتدابات") + old("secondments_text"))}
       ${sec("الدرجات الوظيفية", tbl(["المجموعة الوظيفية", "المسمى الوظيفي", "الدرجة المالية", "تاريخ التسكين بالدرجة"],
         [[X(e.job_group), X(e.job_title), X(e.job_level), arD(e.grade_date)], ...d.proms.slice().reverse().map((p) => [X(e.job_group), "", X(p.to_level), arD(p.effective_date)])]) + old("grade_hist", "التدرج الوظيفي كما بالملف") + old("superv_text", "الوظائف الإشرافية"))}
       ${sec("المؤهلات", tbl(["المؤهل", "العام"], e.qualification ? [[X(e.qualification), toAr(e.qualification_year || "-")]] : [], "لا توجد مؤهلات مسجلة") + old("qual_text") + old("courses_text", "الدورات التدريبية"))}
