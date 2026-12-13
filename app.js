@@ -984,6 +984,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر تجهيز المستند: ${esc(err.message)}</div>`; }
   }
   // تجديد افتراضي: يبدأ اليوم التالي لنهاية السجل ولمدة عام
+  // تسجيل التجديد كسجل جديد (المدة القديمة بتفضل زي ما هي، ومرحلتها بتبقى «تم التجديد»)
+  function openRenewal(key, r) {
+    const pre = Object.assign(renewalOf(r), { _from: r.id, stage: "مسجل" });
+    location.hash = `#/${key}?t=list`;
+    setTimeout(() => openForm(key, null, () => { delete cache[key]; route(); }, pre), 700);
+  }
   function renewalOf(r) {
     const s = addD(D(r.end_date), 1);
     return Object.assign({}, r, { id: -1, start_date: iso(s), end_date: iso(addD(addY(s, 1), -1)), duration_text: null, decision_number: null, decision_date: null });
@@ -1082,7 +1088,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${g.rows.length ? `<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${A.heads.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
           ${g.rows.slice(0, 300).map((r, i) => `<tr><td><a href="#/employee/${r.employee_id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td><td class="num">${esc(r.employees.national_id || "")}</td>
             ${A.cols(r).map((v) => `<td>${v ?? ""}</td>`).join("")}<td class="no-print" style="white-space:nowrap">
-            ${A.renew && r.end_date ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">${key === "leaves" ? "مذكرة وقرار تجديد" : "قرار تجديد"}</button>` : ""}
+            ${A.renew && r.end_date ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">${key === "leaves" ? "مذكرة وقرار تجديد" : "قرار تجديد"}</button>${has(key) ? ` <button class="btn light" data-g="${gi}" data-i="${i}" data-a="renreg">تسجيل التجديد</button>` : ""}` : ""}
             ${g.erase && has(key) ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="mark">تسجيل المحو</button>` : ""}
             ${g.promote ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button>${has(key) ? ` <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الترقية</button>` : ""}` : ""}
             ${g.retire ? `<button class="btn light" data-g="${gi}" data-i="${i}" data-a="one">قرار</button>${has(key) ? ` <button class="btn light" data-g="${gi}" data-i="${i}" data-a="reg">تسجيل الإنهاء</button>` : ""}` : ""}
@@ -1125,6 +1131,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         if (error) return alertBox("تعذّر: " + error.message);
         delete cache.penalties; return tabAlerts(key, box);
       }
+      if (a === "renreg") return openRenewal(key, r);
       if (a === "reg") {
         const pre = key === "promotions" ? { employee_id: r.e.id, employees: r.e, from_level: r.from, to_level: r.incentive ? "" : r.to, effective_date: r.eff }
           : { employee_id: r.e.id, employees: r.e, termination_type: "الإحالة للمعاش لبلوغ سن الستين", termination_date: iso(addD(r.e._ret, 1)), authority: "رئيس الجامعة" };
@@ -1335,7 +1342,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     lb.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
       ${data.map((r, i) => `<tr><td><a href="#/employee/${r.employees.id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td>
         <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${cell(r[k], kind)}</td>`).join("")}
-        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button>${ro ? "" : ` <button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button>`}</td></tr>`).join("")}
+        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button>${ro ? "" : ` ${["leaves", "secondments"].includes(key) ? `<button class="btn light" data-i="${i}" data-act="renew">تجديد</button> ` : ""}<button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button>`}</td></tr>`).join("")}
       </tbody></table></div>
       <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} سجل</span>
         <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
@@ -1343,6 +1350,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const r = data[+b.dataset.i];
       if (b.dataset.act === "doc") return docsForRecord(key, r);
       if (b.dataset.act === "edit") return openForm(key, r, () => { delete cache[key]; route(); });
+      if (b.dataset.act === "renew") return r.end_date ? openRenewal(key, r) : alertBox("السجل ده مالوش تاريخ نهاية، فمينفعش يتحسب تجديده. سجّل تاريخ النهاية الأول من «تعديل».");
       if (!confirm(`أرشفة هذا السجل (${r.employees.full_name})؟ يختفي من القوائم ويبقى في سجل التدقيق.`)) return;
       const { error: e2 } = await sb.from(key).update({ archived: true }).eq("id", r.id);
       if (e2) alertBox("تعذّرت الأرشفة: " + e2.message); else { delete cache[key]; route(); }
@@ -1360,7 +1368,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       return `<label>${label}<input name="${k}" type="${type === "date" ? "date" : type === "number" ? "number" : "text"}" value="${esc(v)}" ${r}></label>`;
     };
     box.innerHTML = `<div class="card" style="background:#fbf8ee;border-color:var(--gold)">
-      <h3>${row ? "تعديل " + cfg.single : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>
+      <h3>${row ? "تعديل " + cfg.single : pre && pre._from ? "تجديد " + cfg.single + " (سجل جديد — المدة القديمة بتفضل في السجل)" : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>
       <form id="ef"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
         ${row ? `<label>الموظف<input value="${esc(row.employees.full_name)} — ${esc(row.employees.national_id || "")}" disabled></label>`
           : `<label style="grid-column:1/-1">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="empq" autocomplete="off" required value="${pre && pre.employees ? esc(pre.employees.full_name + " — " + (pre.employees.national_id || "")) : ""}"><select id="emps" size="5" style="display:none"></select></label>`}
@@ -1400,8 +1408,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (key === "promotions" && !row && !rec.from_level) {
         const { data: emp } = await sb.from("employees").select("job_level").eq("id", empId).maybeSingle(); rec.from_level = emp ? emp.job_level : null;
       }
-      const res = row ? await sb.from(key).update(rec).eq("id", row.id) : await sb.from(key).insert(Object.assign(rec, { employee_id: empId }));
+      let asNew = false;
+      if (row && ["leaves", "secondments"].includes(key) && rec.start_date && row.end_date && rec.start_date > row.end_date) {
+        asNew = confirm("تاريخ البداية الجديد بعد نهاية المدة القديمة، يعني ده تجديد.\n\nOK = يتسجل كسجل جديد والمدة القديمة تفضل زي ما هي (الأفضل)\nCancel = تتعدّل المدة القديمة نفسها");
+      }
+      const res = row && !asNew ? await sb.from(key).update(rec).eq("id", row.id) : await sb.from(key).insert(Object.assign(rec, { employee_id: empId }));
       if (res.error) { msg.innerHTML = `<div class="msg err">تعذّر الحفظ: ${esc(res.error.message)}</div>`; return; }
+      const fromId = asNew ? row.id : pre && pre._from;
+      if (fromId && ["leaves", "secondments"].includes(key)) await sb.from(key).update({ stage: "تم التجديد" }).eq("id", fromId);
       box.innerHTML = `<div class="msg ok">تم الحفظ.</div>`; setTimeout(done, 600);
     });
   }
@@ -1412,9 +1426,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   HEAD_DEF.sadir = "الإدارة العامة لعمليات الموارد البشرية\nالمكتب الفني للمدير العام";
   const S_AUTHS = ["المدير العام", "رئيس الإدارة المركزية", "أمين الجامعة", "نائب رئيس الجامعة لشئون التعليم والطلاب", "نائب رئيس الجامعة لشئون الدراسات العليا والبحوث", "رئيس الجامعة"];
   const S_CATS = ["الموارد البشرية", "أعضاء هيئة التدريس"];
+  const S_OFFICES = ["مكتب رئيس الإدارة المركزية", "مكتب أمين الجامعة", "مكتب رئيس الجامعة", "مكتب نائب رئيس الجامعة لشئون الدراسات العليا والبحوث", "مكتب نائب رئيس الجامعة لشئون التعليم والطلاب"];
+  const S_DOCT = ["مذكرة", "قرار", "مذكرة وقرار"];
   const S_KINDS = ["ترقيات", "تعيينات", "إجازات", "نقل وندب وإعارة", "إنهاء خدمة ومعاشات", "جزاءات وتحقيقات", "شئون مالية", "إفادات وشهادات", "تظلمات وشكاوى", "أخرى"];
   const S_ACTS = { refer: ["إحالة إلى", "to"], present: ["عرض على", "auth"], approve: ["اعتماد", "auth"], ret: ["رجع للتعديل من", "auth"], resub: ["أُعيد العرض بعد التعديل على", "auth"],
-    reject: ["لم تتم الموافقة من", "auth"], issue: ["صدر إلى", "to"], done: ["تم الانتهاء والحفظ", ""], reply: ["رد الموظف المختص", ""], note: ["ملاحظة", ""] };
+    send: ["نزول إلى", "office"], reject: ["لم تتم الموافقة من", "auth"], issue: ["صدر إلى", "to"], done: ["تم الانتهاء والحفظ", ""], reply: ["رد الموظف المختص", ""], note: ["ملاحظة", ""] };
   const S_STAT = { new: ["جديد", "#475467"], ref: ["محال", "#175cd3"], pres: ["معروض – في انتظار الاعتماد", "#b54708"], app: ["معتمد", "#067647"], ret: ["مرتجع للتعديل", "#b42318"],
     rej: ["لم تتم الموافقة", "#912018"], iss: ["صدر", "#0e7090"], done: ["تم الانتهاء", "#344054"], rep: ["رد الموظف", "#6941c6"] };
   const S_OPEN = ["new", "ref", "pres", "ret", "rep"];
@@ -1616,13 +1632,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <tr><th>الفئة / التصنيف</th><td>${esc(t.category)} — ${esc(t.kind || "")}</td><th>عند / المختص</th><td>${esc(t.current_target || "—")}${t.assigned_to ? ` — 👤 ${esc(staffName(t.assigned_to))}` : ""}</td></tr>
         ${t.notes ? `<tr><th>ملاحظات</th><td colspan="3">${esc(t.notes)}</td></tr>` : ""}
       </tbody></table></div></div>
-      <div class="card"><h3>خط سير الموضوع</h3>${(acts || []).length ? `<ol class="timeline">${acts.map((a) => `<li><b>${S_ACTS[a.act] ? S_ACTS[a.act][0] : a.act}</b> ${esc(a.target || "")}
+      <div class="card"><h3>خط سير الموضوع</h3>${(acts || []).length ? `<ol class="timeline">${acts.map((a) => `<li><b>${a.act === "send" ? `نزول ${esc(a.doc_type || "")} إلى` : S_ACTS[a.act] ? S_ACTS[a.act][0] : a.act}</b> ${esc(a.target || "")}
         <span class="hint">— ${dmy(a.act_date)} — بواسطة ${esc(staffName(a.by_user) || "")}</span>${a.notes ? `<div>${esc(a.notes)}</div>` : ""}</li>`).join("")}</ol>` : `<p class="hint">لم يُتخذ أي إجراء بعد.</p>`}
         ${office || mine ? `<form id="af" class="filters no-print" style="grid-template-columns:1.2fr 1.6fr 1fr;margin-top:12px;background:#f6f8fb;padding:12px;border-radius:10px">
           <label>الإجراء<select name="act">${actOpts.map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("")}</select></label>
           <label id="aTargetW">إلى / من<input name="target" list="dlAuth"><datalist id="dlAuth">${S_AUTHS.map((a) => `<option value="${a}">`).join("")}</datalist>
             <select name="target_user" style="display:none"><option value="">— اختار موظف مختص (اختياري) —</option>${(staffCache || []).map((s) => `<option value="${s.id}">${esc(s.display_name)}</option>`).join("")}</select></label>
           <label>التاريخ<input type="date" name="act_date" value="${today()}"></label>
+          <label id="aSendW" style="display:none">نوع المستند<select name="doc_type">${S_DOCT.map((x) => `<option>${x}</option>`).join("")}</select></label>
+          <label id="aOffW" style="display:none;grid-column:span 2">المكتب<select name="office">${S_OFFICES.map((x) => `<option>${x}</option>`).join("")}</select></label>
           <label style="grid-column:1/-1">ملاحظات<input name="notes" placeholder="${mine && !office ? "اكتب اللي اتعمل في الموضوع" : ""}"></label>
           <button class="btn">تسجيل الإجراء</button></form>` : ""}</div>
       <div class="card"><h3>صور ومرفقات الموضوع</h3><div id="tFiles">${(files || []).length ? files.map((f) => `<button class="btn light" data-p="${esc(f.file_path)}">📎 ${esc(f.file_name || f.file_path)}</button>`).join(" ") : `<p class="hint">لا توجد مرفقات.</p>`}</div>
@@ -1632,8 +1650,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const af = $("#af");
     if (af) {
       const sync = () => {
-        const need = (S_ACTS[af.act.value] || [])[1];
-        $("#aTargetW").style.display = need ? "" : "none";
+        const need = (S_ACTS[af.act.value] || [])[1], snd = af.act.value === "send";
+        $("#aTargetW").style.display = need && !snd ? "" : "none";
+        $("#aSendW").style.display = snd ? "" : "none"; $("#aOffW").style.display = snd ? "" : "none";
         af.target_user.style.display = af.act.value === "refer" ? "" : "none";
       };
       af.act.addEventListener("change", sync); sync();
@@ -1641,8 +1660,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       af.addEventListener("submit", async (e) => {
         e.preventDefault();
         const need = (S_ACTS[af.act.value] || [])[1];
-        if (need && !af.target.value.trim()) return alertBox("اكتب الجهة أو صاحب السلطة أو اختار الموظف.");
-        const rec = { topic_id: t.id, act: af.act.value, target: need ? af.target.value.trim() : null, target_user: af.act.value === "refer" && af.target_user.value ? af.target_user.value : null,
+        const snd = af.act.value === "send";
+        if (need && !snd && !af.target.value.trim()) return alertBox("اكتب الجهة أو صاحب السلطة أو اختار الموظف.");
+        const rec = { topic_id: t.id, act: af.act.value, target: snd ? af.office.value : need ? af.target.value.trim() : null, doc_type: snd ? af.doc_type.value : null, target_user: af.act.value === "refer" && af.target_user.value ? af.target_user.value : null,
           act_date: af.act_date.value || today(), notes: af.notes.value.trim() || null, by_user: state.profile.id };
         const { error: e2 } = await sb.from("topic_actions").insert(rec);
         if (e2) return alertBox("تعذّر التسجيل: " + e2.message);
@@ -1691,11 +1711,30 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <label>اليوم<input type="date" name="date" value="${today()}"></label>
       <label>الفئة<select name="cat">${S_CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
       <label>المحتوى<select name="mode"><option value="day">الموضوعات المقيدة في اليوم</option><option value="act">الموضوعات اللي اتعمل فيها إجراء في اليوم</option>
-        <option value="retday">المرتجعة للتعديل في اليوم</option><option value="retall">كل المرتجعة للتعديل حاليًا</option></select></label>
+        <option value="retday">المرتجعة للتعديل في اليوم</option><option value="retall">كل المرتجعة للتعديل حاليًا</option>
+        <option value="send">نزول مذكرات وقرارات لمكتب في اليوم</option><option value="atoff">الموجود حاليًا في مكتب (لسه ما رجعش)</option></select></label>
+      <label id="kOffW" style="display:none;grid-column:1/-1">المكتب<select name="office">${S_OFFICES.map((x) => `<option>${x}</option>`).join("")}</select></label>
       <button class="btn">تجهيز الكشف</button></form><p class="hint">الكشف فيه عمود فاضي لاسم مستلم الموضوع وتوقيعه. بعد التوقيع صوّره وارفعه من تبويب «الكشوف الموقعة».</p>`;
+    const kf0 = $("#kf"); kf0.mode.addEventListener("change", () => { $("#kOffW").style.display = ["send", "atoff"].includes(kf0.mode.value) ? "" : "none"; });
     $("#kf").addEventListener("submit", async (e) => {
       e.preventDefault();
       const f = e.target, d = f.date.value, cat = f.cat.value, mode = f.mode.value;
+      if (mode === "send" || mode === "atoff") {
+        const off = f.office.value, w2 = openDoc("كشف نزول");
+        try {
+          let acts;
+          if (mode === "send") acts = await fetchAll("topic_actions", "topic_id,doc_type,act_date", (q) => q.eq("act", "send").eq("act_date", d).eq("target", off));
+          else { const tp = await fetchAll("topics", "id", (q) => q.eq("archived", false).eq("status", "pres").eq("current_target", off));
+            acts = tp.length ? await fetchAll("topic_actions", "topic_id,doc_type,act_date", (q) => q.eq("act", "send").eq("target", off).in("topic_id", tp.map((x) => x.id).slice(0, 900))) : []; }
+          const last = new Map(); acts.forEach((a) => { const o = last.get(a.topic_id); if (!o || a.act_date >= o.act_date) last.set(a.topic_id, a); });
+          const ids = [...last.keys()];
+          const rows = ids.length ? ((await sb.from("topics").select("*").in("id", ids.slice(0, 900)).eq("category", cat).eq("archived", false)).data || []) : [];
+          const heads = ["م", "رقم الوارد", "صاحب الشأن", "الموضوع", "المستند", "تاريخ النزول", ...(mode === "atoff" ? ["مدة وجوده (يوم)"] : []), "اسم المستلم بالمكتب", "التوقيع"];
+          const data = rows.map((r, i) => { const a = last.get(r.id); return [i + 1, r.reg_no || "", r.person_name || "", r.subject, a.doc_type || "", dm(a.act_date), ...(mode === "atoff" ? [daysSince(a.act_date)] : []), "", ""]; });
+          fillDoc(w2, `كشف نزول ${off} ${d}`, [reportPage({ key: "sadir", title: mode === "send" ? `كشف نزول المذكرات والقرارات إلى ${off} — ${cat}` : `المذكرات والقرارات الموجودة حاليًا في ${off} — ${cat}`, sub: mode === "send" ? `يوم ${dm(d)}` : `حتى ${dm(today())}`, cols: heads, rows: data })], { landscape: true });
+        } catch (err) { w2.document.body.innerHTML = `<div class="bar">تعذّر: ${esc(err.message)}</div>`; }
+        return;
+      }
       const w = openDoc("كشف تسليم");
       try {
         let rows;
