@@ -164,7 +164,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 27</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 28</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
@@ -2554,9 +2554,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!can("admin")) { location.hash = "#/home"; return; }
     document.title = "الأجور — نظام عمليات الموارد البشرية";
     const tab = params.get("t") || "ledger", ro = !has("admin");
-    shell("#/wages", `<div class="card"><h2>الأجور</h2><div class="tabs no-print">${[["ledger", "صحيفة تدرج المرتب"], ["legacy", "حاسبة ما قبل 2016"], ["funding", "نوع التعيين"], ...(ro ? [] : [["raise", "العلاوة الدورية (جماعي)"]])].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/wages?t=${t}">${l}</a>`).join("")}</div><div id="wBox"></div></div>`);
+    shell("#/wages", `<div class="card"><h2>الأجور</h2><div class="tabs no-print">${[["ledger", "صحيفة تدرج المرتب"], ["legacy", "حاسبة ما قبل 2016"], ["funding", "نوع التعيين"], ["inc", "الحوافز والعلاوات التشجيعية"], ...(ro ? [] : [["raise", "العلاوة الدورية (جماعي)"]])].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/wages?t=${t}">${l}</a>`).join("")}</div><div id="wBox"></div></div>`);
     const box = $("#wBox");
     if (tab === "funding") return wagesFunding(box);
+    if (tab === "inc") return wagesInc(box, params, ro);
     if (tab === "legacy") return legacyTab(box);
     if (tab === "raise" && !ro) return wagesRaise(box);
     const eid = params.get("e");
@@ -2590,6 +2591,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <label>حد أدنى للعلاوة (اختياري)<input type="number" step="0.01" name="min_amount"></label><label>المستوى<input name="level_label" value="${esc(e.job_level || "")}"></label>
         <label>${SL} بعد الحركة (اختياري)<input type="number" step="0.01" name="supplement"></label><label>ملاحظات / سند<input name="note"></label>
         <button class="btn">إضافة حركة</button></form><p class="hint no-print">«نسبة»: العلاوة = ${WL} السابق × النسبة. «مبلغ»: علاوة مقطوعة بتتضاف. «تحديد»: بيثبّت ${WL} على الرقم المكتوب (تعيين أو ضم وتسوية).</p>`}</div>`;
+    incForEmployee(e, cur, med).catch(() => {});
     $("#wC").onclick = () => downloadCsv("صحيفة تدرج المرتب - " + e.full_name, heads, data);
     $("#wP").onclick = () => { const w = openDoc("صحيفة"); fillDoc(w, "صحيفة تدرج المرتب - " + e.full_name, [reportPage({ key: "admin", title: "صحيفة تدرج المرتب", sub: `${e.full_name} — ${e.national_id || ""} — ${e.work_entity || ""}${cur ? ` — ${WL} الحالي: ${money(cur.nw)} — ${SL}: ${money(cur.supp)} — الإجمالي: ${money(cur.total)}` : ""}`, cols: heads, rows: data })], { landscape: true }); };
     const wf = $("#wf"); if (wf) { const lab = () => { $("#wvl").textContent = wf.mode.value === "نسبة" ? "النسبة %" : wf.mode.value === "تحديد" ? `${WL} الجديد` : "مبلغ العلاوة"; };
@@ -2599,6 +2601,100 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["eff_date", "kind", "mode", "value", "min_amount", "level_label", "supplement", "note"].forEach((k) => { const x = String(wf[k].value).trim(); r[k] = x === "" ? null : (["value", "supplement", "min_amount"].includes(k) ? +x : x); });
       const { error } = await sb.from("salary_entries").insert(r); if (error) return alertBox(error.message); route();
     };
+  }
+  // ---------------------------------------------------------------- الحوافز والعلاوات التشجيعية
+  const INC_KINDS = ["حافز تميز علمي", "علاوة تشجيعية للمؤهل الأعلى", "حافز آخر"];
+  const INC_TO = ["الأجر الوظيفي", "الأجر المكمل"], INC_MODES = ["مبلغ شهري", "نسبة من الأجر الوظيفي"];
+  const incDefaultTo = (k) => /تشجيعي/.test(k || "") ? "الأجر الوظيفي" : "الأجر المكمل";
+  const incToLabel = (t, med) => med ? (t === "الأجر الوظيفي" ? "الأساسي" : "المتغير") : t;
+  function incValue(r, wage) {   // القيمة الشهرية الحالية
+    if (r.calc_mode === "نسبة من الأجر الوظيفي") { const p = wage != null ? Math.round(wage * (+r.percent || 0)) / 100 : null; return p == null ? (+r.amount || null) : Math.max(p, +r.amount || 0); }
+    return r.amount != null ? +r.amount : null;
+  }
+  const incCalcTxt = (r) => r.calc_mode === "نسبة من الأجر الوظيفي" ? `${+r.percent || 0}% من الأجر الوظيفي${+r.amount ? ` (حد أدنى ${money(r.amount)})` : ""}` : `${money(r.amount)} شهريًا`;
+  async function incForEmployee(e, cur, med) {
+    const { data } = await sb.from("incentives").select("*").eq("employee_id", e.id).eq("archived", false).order("effective_date");
+    const host = $("#wLed"); if (!host || !data || !data.length) return;
+    const t = today(), act = data.filter((r) => (!r.effective_date || r.effective_date <= t) && (!r.end_date || r.end_date >= t));
+    const sum = (to) => act.filter((r) => r.adds_to === to).reduce((a, r) => a + (incValue(r, cur && cur.nw) || 0), 0);
+    host.insertAdjacentHTML("beforeend", `<div class="card" style="margin-top:12px;padding:14px"><h3 style="margin-top:0">الحوافز والعلاوات التشجيعية</h3>
+      <p>بتتضاف على ${incToLabel("الأجر الوظيفي", med)}: <b>${money(sum("الأجر الوظيفي"))}</b> — بتتضاف على ${incToLabel("الأجر المكمل", med)}: <b>${money(sum("الأجر المكمل"))}</b> شهريًا</p>
+      <div class="table-wrap"><table><thead><tr><th>النوع</th><th>بيتضاف على</th><th>طريقة الحساب</th><th>القيمة الشهرية</th><th>القرار</th><th>اعتبارًا من</th><th>المؤهل</th></tr></thead><tbody>
+      ${data.map((r) => `<tr><td>${esc(r.kind)}</td><td>${esc(incToLabel(r.adds_to, med))}</td><td>${esc(incCalcTxt(r))}</td><td>${money(incValue(r, cur && cur.nw))}</td><td>${esc(r.decision_number || "")} ${r.decision_date ? "— " + dm(r.decision_date) : ""}</td><td>${dm(r.effective_date)}</td><td>${esc(r.qualification || "")}</td></tr>`).join("")}</tbody></table></div>
+      <p class="hint no-print"><a href="#/wages?t=inc&e=${e.id}">تعديل أو إضافة من شاشة الحوافز</a></p></div>`);
+  }
+  async function wagesInc(box, params, ro) {
+    box.innerHTML = `<div class="empty">جاري التحميل…</div>`;
+    let rows;
+    try { rows = await fetchAll("incentives", "*, employees(id,full_name,national_id,work_entity,funding)", (q) => q.eq("archived", false)); }
+    catch (err) { box.innerHTML = `<div class="msg err">شاشة الحوافز محتاجة تحديث قاعدة البيانات (الإصدار 28). شغّل update_all.py.</div>`; return; }
+    const fk = params.get("k") || "", ft = params.get("to") || "", fq = params.get("q") || "", fe = params.get("e") || "";
+    let L = rows.filter((r) => (!fk || r.kind === fk) && (!ft || r.adds_to === ft) && (!fe || String(r.employee_id) === fe)
+      && (!fq || norm((r.employees || {}).full_name || "").includes(norm(fq)) || String((r.employees || {}).national_id || "").includes(fq) || String(r.decision_number || "") === fq));
+    L.sort((a, b) => String(b.effective_date || "").localeCompare(String(a.effective_date || "")));
+    const cols = ["الاسم", "الرقم القومي", "جهة العمل", "النوع", "بيتضاف على", "طريقة الحساب", "المؤهل", "رقم القرار", "تاريخ القرار", "اعتبارًا من"];
+    const line = (r) => { const e = r.employees || {}, med = e.funding === "معين على الكادر الطبي";
+      return [e.full_name || "", e.national_id || "", e.work_entity || "", r.kind, incToLabel(r.adds_to, med), incCalcTxt(r), r.qualification || "", r.decision_number || "", dm(r.decision_date), dm(r.effective_date)]; };
+    box.innerHTML = `<div class="stats">${[["الإجمالي", rows.length], ...INC_KINDS.map((k) => [k, rows.filter((r) => r.kind === k).length]), ...INC_TO.map((t) => ["على " + t, rows.filter((r) => r.adds_to === t).length])]
+        .map(([l, v]) => `<div class="stat"><b>${v.toLocaleString("ar-EG")}</b><span>${esc(l)}</span></div>`).join("")}</div>
+      <form id="incF" class="filters no-print" style="grid-template-columns:repeat(4,1fr)">
+        <label>بحث (الاسم / الرقم القومي / رقم القرار)<input name="q" value="${esc(fq)}"></label>
+        <label>النوع<select name="k"><option value="">الكل</option>${INC_KINDS.map((k) => `<option ${k === fk ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>بيتضاف على<select name="to"><option value="">الكل</option>${INC_TO.map((k) => `<option ${k === ft ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <span style="align-self:end"><button class="btn">عرض</button> <button type="button" class="btn light" id="incX">Excel</button> <button type="button" class="btn light" id="incP">PDF/Word</button>
+        ${ro ? "" : `<button type="button" class="btn" id="incAdd">+ إضافة</button>`}</span></form>
+      <div id="incForm"></div>
+      <div class="table-wrap"><table><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}${ro ? "" : "<th></th>"}</tr></thead><tbody>
+      ${L.length ? L.map((r) => `<tr>${line(r).map((v, j) => `<td>${j === 0 ? `<a href="#/wages?t=ledger&e=${r.employee_id}">${esc(v)}</a>` : esc(v)}</td>`).join("")}${ro ? "" : `<td class="no-print"><button class="btn light" data-ie="${r.id}">تعديل</button> <button class="btn light" data-ia="${r.id}">أرشفة</button></td>`}</tr>`).join("")
+        : `<tr><td colspan="${cols.length + 1}"><div class="empty">مفيش حوافز متسجلة${fk || ft || fq ? " بالفلتر ده" : ""}.</div></td></tr>`}</tbody></table></div>
+      <p class="hint">«حافز التميز العلمي» افتراضيًا بيتضاف على الأجر المكمل، و«العلاوة التشجيعية للمؤهل الأعلى» على الأجر الوظيفي (للكادر الطبي: الأساسي والمتغير). تقدر تغيّرها لكل قرار.</p>`;
+    $("#incF").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target, u = new URLSearchParams({ t: "inc" }); ["q", "k", "to"].forEach((n) => { if (f[n].value) u.set(n, f[n].value); }); location.hash = "#/wages?" + u; };
+    $("#incX").onclick = () => downloadCsv("الحوافز والعلاوات التشجيعية", cols, L.map(line));
+    $("#incP").onclick = () => { const w = openDoc("كشف"); fillDoc(w, "كشف الحوافز والعلاوات التشجيعية", [reportPage({ key: "admin", title: "كشف الحوافز والعلاوات التشجيعية", sub: `حتى ${dm(today())}`, cols, rows: L.map(line) })]); };
+    if (ro) return;
+    const form = (r) => {
+      const v = (k, d = "") => r && r[k] != null ? r[k] : d, kind = v("kind", "حافز تميز علمي");
+      $("#incForm").innerHTML = `<form id="incE" class="card" style="padding:14px;margin:10px 0;background:#f6f8fb"><h3 style="margin-top:0">${r ? "تعديل" : "إضافة"} حافز / علاوة</h3>
+        <div class="filters" style="grid-template-columns:repeat(4,1fr)">
+        <label style="grid-column:span 2">الموظف (الاسم أو الرقم القومي ثم اختر)<input id="iq" autocomplete="off" value="${r ? esc((r.employees || {}).full_name || "") : ""}"><select id="is" size="5" style="display:none"></select></label>
+        <label>النوع<select name="kind">${INC_KINDS.map((k) => `<option ${k === kind ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>بيتضاف على<select name="adds_to">${INC_TO.map((k) => `<option ${k === v("adds_to", incDefaultTo(kind)) ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>طريقة الحساب<select name="calc_mode">${INC_MODES.map((k) => `<option ${k === v("calc_mode", "مبلغ شهري") ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label><span id="iaL">المبلغ الشهري</span><input type="number" step="0.01" name="amount" value="${esc(v("amount"))}"></label>
+        <label>النسبة %<input type="number" step="0.01" name="percent" value="${esc(v("percent"))}"></label>
+        <label>المؤهل الأعلى<input name="qualification" value="${esc(v("qualification"))}"></label>
+        <label>رقم القرار<input name="decision_number" value="${esc(v("decision_number"))}"></label>
+        <label>تاريخ القرار<input type="date" name="decision_date" value="${esc(v("decision_date"))}"></label>
+        <label>اعتبارًا من<input type="date" name="effective_date" value="${esc(v("effective_date"))}"></label>
+        <label>ينتهي في (اختياري)<input type="date" name="end_date" value="${esc(v("end_date"))}"></label>
+        <label>السلطة المختصة<input name="authority" value="${esc(v("authority", "أمين الجامعة"))}"></label>
+        <label style="grid-column:span 3">ملاحظات<input name="notes" value="${esc(v("notes"))}"></label></div>
+        <button class="btn">حفظ</button> <button type="button" class="btn light" id="iCancel">إلغاء</button></form>`;
+      const f = $("#incE"); let emp = r ? { id: r.employee_id } : null;
+      const lab = () => { $("#iaL").textContent = f.calc_mode.value === "مبلغ شهري" ? "المبلغ الشهري" : "الحد الأدنى (اختياري)"; f.percent.disabled = f.calc_mode.value === "مبلغ شهري"; };
+      f.calc_mode.onchange = lab; lab();
+      f.kind.onchange = () => { f.adds_to.value = incDefaultTo(f.kind.value); };
+      $("#iCancel").onclick = () => { $("#incForm").innerHTML = ""; };
+      let tm; const qi = $("#iq"), sl = $("#is");
+      qi.oninput = () => { emp = null; clearTimeout(tm); tm = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
+        let qb = sb.from("employees").select("id,full_name,national_id,work_entity").eq("archived", false).limit(12);
+        qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+        const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((x, i) => `<option value="${i}">${esc(x.full_name)} — ${esc(x.national_id || "")} — ${esc(x.work_entity || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 250); };
+      sl.onchange = () => { emp = sl._d[+sl.value]; qi.value = emp.full_name; sl.style.display = "none"; };
+      f.onsubmit = async (ev) => {
+        ev.preventDefault(); if (!emp) return alertBox("اختر الموظف من القائمة الأول.");
+        const rec = { employee_id: emp.id };
+        ["kind", "adds_to", "calc_mode", "amount", "percent", "qualification", "decision_number", "decision_date", "effective_date", "end_date", "authority", "notes"].forEach((k) => {
+          const x = f[k].disabled ? "" : String(f[k].value).trim(); rec[k] = x === "" ? null : (["amount", "percent"].includes(k) ? +x : x); });
+        if (rec.calc_mode === "مبلغ شهري" && rec.amount == null) return alertBox("اكتب المبلغ الشهري.");
+        if (rec.calc_mode !== "مبلغ شهري" && rec.percent == null) return alertBox("اكتب النسبة.");
+        const q = r ? sb.from("incentives").update(rec).eq("id", r.id) : sb.from("incentives").insert(rec);
+        const { error } = await q; if (error) return alertBox(error.message); route();
+      };
+    };
+    $("#incAdd").onclick = () => form(null);
+    box.querySelectorAll("[data-ie]").forEach((b) => b.onclick = () => { form(rows.find((x) => String(x.id) === b.dataset.ie)); window.scrollTo(0, 0); });
+    box.querySelectorAll("[data-ia]").forEach((b) => b.onclick = async () => { if (!confirm("أرشفة الحافز ده؟")) return; const { error } = await sb.from("incentives").update({ archived: true }).eq("id", b.dataset.ia); if (error) return alertBox(error.message); route(); });
   }
   async function wagesFunding(box) {
     box.innerHTML = `<div class="empty">جاري الحساب…</div>`;
