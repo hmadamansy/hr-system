@@ -164,7 +164,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 28</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 29</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
@@ -1879,6 +1879,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       sb.from("promotions").select("*").eq("employee_id", id).eq("archived", false).order("effective_date"),
       sb.from("terminations").select("*").eq("employee_id", id).eq("archived", false).order("termination_date")]);
     if (!e) return null;
+    const ic = await sb.from("incentives").select("*").eq("employee_id", id).eq("archived", false).order("effective_date").then((r) => r, () => ({ data: [] }));
     const nid = e.national_id || "", nidFem = /^[23]\d{13}$/.test(nid) ? +nid[12] % 2 === 0 : null;
     const g = norm(e.gender || ""), fem0 = /^ان/.test(g) ? true : /^ذكر/.test(g) ? false : null;
     const warns = [];
@@ -1893,7 +1894,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (term || e.service_status === "منتهية خدمته") warns.push(`الموظف منتهية خدمته${term ? ` (${term.termination_type || ""} بتاريخ ${dm(term.termination_date)})` : ""}: عبارة «وما زال يعمل» غلط هنا.`);
     const t = today(), active = [...(lv.data || []), ...(sc.data || [])].find((r) => r.start_date && r.start_date <= t && (!r.end_date || r.end_date >= t));
     if (active) warns.push(`الموظف حاليًا في «${active.leave_type || active.secondment_type}» من ${dm(active.start_date)} إلى ${dm(active.end_date) || "—"}: اتأكد من صيغة العمل بالجامعة.`);
-    return { e, fem: fem0 ?? nidFem ?? false, job, warns, term, leaves: lv.data || [], secs: sc.data || [], pens: pn.data || [], proms: pr.data || [], terms: tm.data || [] };
+    return { e, fem: fem0 ?? nidFem ?? false, job, warns, term, leaves: lv.data || [], secs: sc.data || [], pens: pn.data || [], proms: pr.data || [], terms: tm.data || [], incs: (ic && !ic.error && ic.data) || [] };
   }
 
   // ---------- الإفادة (نفس صياغة السيستم القديم)
@@ -1922,14 +1923,43 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
   // ---------- بيان الحالة (نفس تخطيط النموذج القديم)
+  // نص «كما بملف البيانات» (من السيستم القديم): كل سطر بيتحول لصف جوه جدوله
+  function legacyLines(t) {
+    const seen = new Set();
+    return String(t || "").split(/\r?\n|؛|;|\s\|\s/).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && x !== "-" && !seen.has(x) && seen.add(x));
+  }
+  function legacyDates(line) {
+    const s = toEn(line), out = [];
+    s.replace(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4})|(\d{4})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(\d{1,2})/g, (m, d1, m1, y1, y2, m2, d2) => {
+      const y = +(y1 || y2), mo = +(m1 || m2), dd = +(d1 || d2);
+      if (y > 1940 && y < 2100 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) out.push(`${y}-${String(mo).padStart(2, "0")}-${String(dd).padStart(2, "0")}`);
+      return m; });
+    return out;
+  }
+  const legacyNo = (line) => { const m = toEn(line).match(/(?:قرار|القرار)\s*(?:رقم)?\s*\(?\s*(\d{1,6})/); return m ? m[1] : ""; };
+  const legacyYear = (line) => { const m = toEn(line).match(/(19[4-9]\d|20\d\d)/); return m ? m[1] : ""; };
   function statusHtml(d, a) {
     const e = d.e, L = e.legacy || {}, X = (v) => (v === null || v === undefined || v === "" ? "-" : esc(v));
     const tbl = (head, rows, empty = "لا يوجد") => `<table class="st"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>
       ${rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${c === "" || c == null ? "-" : c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="c">${empty}</td></tr>`}</tbody></table>`;
     const kv = (rows) => `<table class="st kv"><tbody>${rows.map((r) => r.length === 2 ? `<tr><th>${r[0]}</th><td colspan="3">${r[1] || "-"}</td></tr>`
       : `<tr><th>${r[0]}</th><td>${r[1] || "-"}</td><th>${r[2]}</th><td>${r[3] || "-"}</td></tr>`).join("")}</tbody></table>`;
-    const old = (k, lbl) => L[k] ? `<div class="small"><b>${lbl || "كما بملف البيانات"}:</b><br>${String(L[k]).split("\n").filter(Boolean).map(esc).join("<br>")}</div>` : "";
     const sec = (t, b) => `<div class="stitle">${t}</div>${b}`;
+    // سطور السيستم القديم اللي ليها رقم قرار متسجل فعلًا في الجدول متتكررش
+    const nos = (rows) => new Set(rows.map((r) => toEn(String(r.decision_number || "")).replace(/\D/g, "")).filter(Boolean));
+    const fresh = (k, have) => legacyLines(L[k]).filter((x) => { const n = legacyNo(x); return !n || !have.has(n); });
+    const dt = (x) => x ? arD(x) : "-";
+    const penL = fresh("penalties_text", nos(d.pens)).map((x) => { const ds = legacyDates(x), er = /مح[واى]|سحب|ممحو/.test(x);
+      return [esc(x), dt(ds[0]), "-", er ? (ds.length > 1 ? arD(ds[ds.length - 1]) : "ممحو") : "-"]; });
+    const lvL = fresh("leaves_text", nos(d.leaves)).map((x) => { const ds = legacyDates(x), n = legacyNo(x); return [esc(x), dt(ds[0]), dt(ds[1]), "-", n ? toAr(n) : "-"]; });
+    const scL = fresh("secondments_text", nos(d.secs)).map((x) => { const ds = legacyDates(x), n = legacyNo(x); return [esc(x), "-", dt(ds[0]), dt(ds[1]), n ? toAr(n) : "-"]; });
+    const qL = legacyLines(L.qual_text).filter((x) => !e.qualification || norm(x) !== norm(e.qualification)).map((x) => [esc(x), legacyYear(x) ? toAr(legacyYear(x)) : "-"]);
+    const gL = legacyLines(L.grade_hist).filter((x) => x.length > 6).map((x) => { const ds = legacyDates(x); return [X(e.job_group), esc(x), "-", dt(ds[0])]; });
+    const effL = legacyLines(L.eff_text).map((x) => { const y = legacyYear(x); return [y ? toAr(y) : "-", esc(y ? x.replace(new RegExp(y), "").replace(/^[\s:\-–—]+|[\s:\-–—]+$/g, "") || x : x)]; });
+    const incL = [...d.incs.map((r) => [esc(`${r.kind} — ${r.adds_to}${r.qualification ? " — " + r.qualification : ""}${r.decision_number ? ` (قرار ${r.decision_number})` : ""}`), dt(r.effective_date)]),
+      ...fresh("incentives_text", nos(d.incs)).map((x) => [esc(x), dt(legacyDates(x)[0])])];
+    const listL = (k) => legacyLines(L[k]).map((x) => [esc(x), legacyDates(x)[0] ? arD(legacyDates(x)[0]) : (legacyYear(x) ? toAr(legacyYear(x)) : "-")]);
+    const hireL = legacyLines(L.hire_text);
     const b = D(e.birth_date), retire = b ? arD(addY(b, 60)) : "";
     return `<style>${ST_CSS}</style><div class="stm">
       <table style="width:100%"><tr><td style="width:120px"><img src="${LOGO()}" style="height:100px"></td><td class="ttl">بيان حالة<br>${esc(e.full_name)}${a.purpose ? `<br><span style="font-size:13px">مقدم إلى: ${esc(a.purpose)}</span>` : ""}</td><td class="photo" style="width:92px">صورة</td></tr></table>
@@ -1938,19 +1968,22 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ${tbl(["الاسم", "الرقم القومي", "تاريخ الميلاد", "محل الميلاد"], [[X(e.full_name), toAr(e.national_id || "-"), arD(e.birth_date), X(e.birth_place)]])}
       ${sec("البيانات الأساسية", kv([["الرقم التأميني", X(e.insurance_no), "رقم الملف", X(e.file_no)], ["العنوان", X(e.address)],
         ["الحالة الاجتماعية", X(e.marital_status), "الموقف من التجنيد", "-"], ["تاريخ التعيين", arD(e.appointment_date), "الحالة الوظيفية", X(e.employment_status)],
+        ...(hireL.length ? [["بيانات التعيين والأقدمية", hireL.map(esc).join("<br>")]] : []),
         ["سبب الإنهاء", X(d.term && d.term.termination_type), "تاريخ الإنهاء", d.term ? arD(d.term.termination_date) : "-"],
         ["المجموعة الوظيفية", X(e.job_group), "المجموعة النوعية", X(e.job_type_group)], ["الجهة التي يعمل بها", X(e.work_entity), "الإدارة / القسم", X(e.department)],
         ["الكادر", X(e.cadre), "نوع التعيين", X(e.funding)], ["المسمى الوظيفي", X(e.job_title), "الدرجة المالية", X(e.job_level)],
-        ["تاريخ شغلها", arD(e.grade_date), "تاريخ الإحالة على المعاش", retire]]) + old("hire_text", "بيانات التعيين كما بالملف"))}
+        ["تاريخ شغلها", arD(e.grade_date), "تاريخ الإحالة على المعاش", retire]]))}
       ${sec("جهات العمل", tbl(["جهة العمل", "من", "إلى"], e.work_entity ? [[X(e.work_entity), arD(e.appointment_date), d.term ? arD(d.term.termination_date) : "حتى الآن"]] : []))}
-      ${sec("بيانات الانتدابات", tbl(["النوع", "الجهة", "من", "إلى", "القرار"], d.secs.map((r) => [X(r.secondment_type), X(r.destination_entity || r.source_entity), arD(r.start_date), arD(r.end_date), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا يوجد انتدابات") + old("secondments_text"))}
+      ${sec("بيانات الانتدابات", tbl(["النوع", "الجهة", "من", "إلى", "القرار"], [...d.secs.map((r) => [X(r.secondment_type), X(r.destination_entity || r.source_entity), arD(r.start_date), arD(r.end_date), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), ...scL], "لا يوجد انتدابات"))}
       ${sec("الدرجات الوظيفية", tbl(["المجموعة الوظيفية", "المسمى الوظيفي", "الدرجة المالية", "تاريخ التسكين بالدرجة"],
-        [[X(e.job_group), X(e.job_title), X(e.job_level), arD(e.grade_date)], ...d.proms.slice().reverse().map((p) => [X(e.job_group), "", X(p.to_level), arD(p.effective_date)])]) + old("grade_hist", "التدرج الوظيفي كما بالملف") + old("superv_text", "الوظائف الإشرافية"))}
-      ${sec("المؤهلات", tbl(["المؤهل", "العام"], e.qualification ? [[X(e.qualification), toAr(e.qualification_year || "-")]] : [], "لا توجد مؤهلات مسجلة") + old("qual_text") + old("courses_text", "الدورات التدريبية"))}
-      ${sec("الجزاءات", tbl(["نوع الجزاء", "تاريخ الجزاء", "السبب", "تاريخ المحو أو سحب الجزاء"], d.pens.map((p) => [X(p.penalty_type + (p.deduction_days ? ` ${p.deduction_days} يوم` : "")), arD(p.penalty_date || p.decision_date), X(p.reason), p.erasure_date ? arD(p.erasure_date) : (p.status === "ممحو" ? "ممحو" : "-")]), "لا توجد جزاءات") + old("penalties_text"))}
-      ${sec("تقارير الكفاية", tbl(["السنة", "التقدير"], [], "لا توجد تقارير كفاية مسجلة بالنظام") + old("eff_text", ""))}
-      ${sec("الإجازات", tbl(["نوع الإجازة", "بداية الإجازة", "نهاية الإجازة", "جهة الإجازة", "القرار"], d.leaves.map((r) => [X(r.leave_type), arD(r.start_date), arD(r.end_date), X([r.direction, r.destination_country].filter(Boolean).join(" — ")), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), "لا توجد إجازات خاصة") + old("leaves_text"))}
-      ${sec("العلاوات التشجيعية", tbl(["العلاوة التشجيعية", "تاريخ العلاوة"], [], "لا توجد علاوات تشجيعية مسجلة") + old("incentives_text", "كما بالملف"))}
+        [[X(e.job_group), X(e.job_title), X(e.job_level), arD(e.grade_date)], ...d.proms.slice().reverse().map((p) => [X(e.job_group), "", X(p.to_level), arD(p.effective_date)]), ...gL]))}
+      ${legacyLines(L.superv_text).length ? sec("الوظائف الإشرافية", tbl(["الوظيفة الإشرافية", "التاريخ"], listL("superv_text"))) : ""}
+      ${sec("المؤهلات", tbl(["المؤهل", "العام"], [...(e.qualification ? [[X(e.qualification), toAr(e.qualification_year || "-")]] : []), ...qL], "لا توجد مؤهلات مسجلة"))}
+      ${legacyLines(L.courses_text).length ? sec("الدورات التدريبية", tbl(["الدورة", "التاريخ"], listL("courses_text"))) : ""}
+      ${sec("الجزاءات", tbl(["نوع الجزاء", "تاريخ الجزاء", "السبب", "تاريخ المحو أو سحب الجزاء"], [...d.pens.map((p) => [X(p.penalty_type + (p.deduction_days ? ` ${p.deduction_days} يوم` : "")), arD(p.penalty_date || p.decision_date), X(p.reason), p.erasure_date ? arD(p.erasure_date) : (p.status === "ممحو" ? "ممحو" : "-")]), ...penL], "لا توجد جزاءات"))}
+      ${sec("تقارير الكفاية", tbl(["السنة", "التقدير"], effL, "لا توجد تقارير كفاية مسجلة"))}
+      ${sec("الإجازات", tbl(["نوع الإجازة", "بداية الإجازة", "نهاية الإجازة", "جهة الإجازة", "القرار"], [...d.leaves.map((r) => [X(r.leave_type), arD(r.start_date), arD(r.end_date), X([r.direction, r.destination_country, r.destination_entity].filter(Boolean).join(" — ")), r.decision_number ? `${toAr(r.decision_number)} في ${arD(r.decision_date)}` : "-"]), ...lvL], "لا توجد إجازات خاصة"))}
+      ${sec("العلاوات التشجيعية والحوافز", tbl(["العلاوة / الحافز", "اعتبارًا من"], incL, "لا توجد علاوات تشجيعية أو حوافز مسجلة"))}
       <table class="sig"><tr><td>المختص</td><td>المراجع</td><td>${esc(docSet("dg_title"))}<br><br>( ${esc(docSet("dg_name"))} )</td></tr></table></div>`;
   }
 
