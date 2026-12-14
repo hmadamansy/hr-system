@@ -11,8 +11,14 @@ button,input,select{font:inherit}
 .boot{padding:60px;text-align:center;color:var(--muted)}
 
 /* ------------ الدخول ------------ */
-.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
-  background:linear-gradient(rgba(18,54,90,.55),rgba(18,54,90,.75)),url("assets/login-bg.jpg") center/cover}
+.login-wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;
+  background:linear-gradient(rgba(10,30,80,.25),rgba(10,30,80,.45)),url("login-bg.jpg") center/cover no-repeat fixed}
+.login-card{backdrop-filter:blur(2px)}
+.site-foot{text-align:center;color:#475467;font-size:13px;padding:18px 12px 22px;line-height:1.8}
+.site-foot span{font-size:12px;color:#667085}
+.login-wrap .site-foot{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7);padding:0}
+.login-wrap .site-foot span{color:#e6ecf5}
+@media print{.site-foot{display:none}}
 .login-card{background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.25);width:100%;max-width:420px;overflow:hidden}
 .login-card .top{background:var(--navy);color:#fff;text-align:center;padding:22px 20px 16px}
 .login-card .top img{height:100px;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
@@ -40,7 +46,7 @@ input.ltr{direction:ltr;text-align:right;letter-spacing:1px}
 
 /* ------------ الإطار ------------ */
 .banner{position:relative;overflow:hidden;text-align:center;line-height:0;background:#12365a}
-.banner::before{content:"";position:absolute;inset:-30px;background:url("assets/banner.jpg") center top/cover;filter:blur(22px) brightness(1.05) saturate(1.4);transform:scale(1.2)}
+.banner::before{content:"";position:absolute;inset:-30px;background:url("banner.jpg") center top/cover;filter:blur(22px) brightness(1.05) saturate(1.4);transform:scale(1.2)}
 .banner::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(29,79,127,.55),rgba(29,79,127,.1) 30%,rgba(29,79,127,.1) 70%,rgba(29,79,127,.55))}
 .banner img{position:relative;z-index:1;width:100%;max-width:880px;height:auto;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
 .topbar{background:var(--navy);color:#fff;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 16px;position:sticky;top:0;z-index:5}
@@ -148,3 +154,7 @@ td .badge{white-space:nowrap}
 .rqstep .rs.warn span{background:#d9822b;color:#fff;box-shadow:0 0 0 3px #fdb022}
 .rqstep .rs.bad span{background:#b42318;color:#fff;box-shadow:0 0 0 2px #b42318}.rqstep .rs.bad b{color:#b42318}
 .filters textarea{width:100%;box-sizing:border-box}
+
+.todo-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.todo-it{display:flex;gap:10px;align-items:center;background:#f8fafc;border-radius:10px;padding:10px 12px;text-decoration:none;color:#1d2939}
+.todo-it b{font-size:22px;color:#12365a;min-width:46px;text-align:center}.todo-it:hover{background:#eef4ff}
