@@ -397,7 +397,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             ${e.current_post ? `<span class="badge" style="background:#7a5c00;color:#fff">${esc(e.current_post)}</span>` : e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}
             ${e.current_post ? `<div style="margin-top:6px"><span class="hint">يشغل حاليًا: ${esc(curPostTxt(e))}${e.job_title ? ` — المسمى الوظيفي: ${esc(e.job_title)}` : ""}</span></div>` : ""}</div></div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ${e.service_status === "بالخدمة" ? `<button class="btn light" id="endSvc">إنهاء خدمة (بدون قرار)</button> ` : ""}` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ${e.service_status === "بالخدمة" ? `<button class="btn light" id="endSvc">إنهاء خدمة (بدون قرار)</button> ` : ""}` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("admin") ? `<a class="btn light" href="#/wages?t=ledger&e=${e.id}">صحيفة المرتب</a> ` : ""}${can("leave_balance") ? `<a class="btn light" href="#/leavebal?e=${e.id}">رصيد الإجازات السابقة</a> ` : ""}${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -3078,6 +3078,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <label>${SL} بعد الحركة (اختياري)<input type="number" step="0.01" name="supplement"></label><label>ملاحظات / سند<input name="note"></label>
         <button class="btn">إضافة حركة</button></form><p class="hint no-print">«نسبة»: العلاوة = ${WL} السابق × النسبة. «مبلغ»: علاوة مقطوعة بتتضاف. «تحديد»: بيثبّت ${WL} على الرقم المكتوب (تعيين أو ضم وتسوية).</p>`}</div>`;
     incForEmployee(e, cur, med).catch(() => {});
+    // ترقيات متسجلة في شاشة الترقيات ومالهاش حركة في الصحيفة
+    sb.from("promotions").select("effective_date,to_level,decision_number").eq("employee_id", e.id).eq("archived", false).gte("effective_date", "2015-07-01").then(({ data: pr }) => {
+      const have = new Set((L || []).filter((x) => /ترقي/.test(x.kind || "")).map((x) => x.eff_date));
+      const miss = (pr || []).filter((p) => p.effective_date && !have.has(p.effective_date));
+      if (!miss.length || ro) return;
+      const box = document.createElement("div"); box.className = "msg"; box.style.marginTop = "8px";
+      box.innerHTML = `⚠ فيه ${miss.length} ترقية متسجلة في شاشة الترقيات ومش متسجلة في الصحيفة: ${miss.map((p, i) => `<button class="btn light" data-pm="${i}" style="margin:2px">${dm(p.effective_date)} — ${esc(p.to_level || "")}</button>`).join(" ")} <span class="hint">(اضغط على أي واحدة تتملا في نموذج الإضافة تحت، وراجع النسبة قبل الحفظ)</span>`;
+      $("#wLed .card").insertBefore(box, $("#wLed .card").children[1] || null);
+      box.querySelectorAll("[data-pm]").forEach((b) => b.onclick = () => { const p = miss[+b.dataset.pm], wf = $("#wf"); if (!wf) return;
+        wf.eff_date.value = p.effective_date; wf.kind.value = "ترقية"; wf.kind.onchange(); wf.level_label.value = p.to_level || ""; wf.note.value = `ترقية${p.decision_number ? " بالقرار " + p.decision_number : ""}`; wf.scrollIntoView({ behavior: "smooth" }); wf.value.focus(); });
+    }, () => {});
     document.querySelectorAll('[name="wsrc"]').forEach((x) => x.onchange = async () => { const { error } = await sb.from("employees").update({ wage_source: x.value }).eq("id", e.id); if (error) return alertBox(error.message); route(); });
     $("#wC").onclick = () => downloadCsv("صحيفة تدرج المرتب - " + e.full_name, heads, data);
     $("#wP").onclick = () => { const w = openDoc("صحيفة"); fillDoc(w, "صحيفة تدرج المرتب - " + e.full_name, [reportPage({ key: "admin", title: "صحيفة تدرج المرتب", sub: `${e.full_name} — ${e.national_id || ""} — ${e.work_entity || ""}${cur ? ` — ${WL} الحالي: ${money(cur.nw)} — ${SL}: ${money(cur.supp)} — الإجمالي: ${money(cur.total)}` : ""}`, cols: heads, rows: data })], { landscape: true }); };
@@ -3118,11 +3129,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const out = /خارج/.test(r.direction || "") || /^(?!.*(مصر|القاهر|الجيز)).+/.test(r.destination_country || "") && (r.destination_country || "") !== "";
     if (/تحسين/.test(t)) return "تحسين الدخل";
     if (/اعار/.test(t)) return out ? "إعارة خارجية" : "إعارة داخلية";
-    if (/رعايه/.test(t)) return "رعاية الطفل";
+    if (/رعايه\s*(ال)?طفل|الطفل/.test(t)) return "رعاية الطفل";
     if (/مرافق/.test(t)) return "مرافقة الزوج أو الزوجة";
     if (/ظروف/.test(t)) return "إجازة خاصة لظروف خاصة";
     if (/بدون مرتب|بدون اجر/.test(t)) return "إجازة خاصة بدون مرتب";
     if (/دراس|بعث|منحه/.test(t)) return "إجازة دراسية / بعثة";
+    if (/اجاز|اعار/.test(t)) return "إجازة خاصة بدون مرتب";   // أي إجازة خاصة تانية (رعاية الأسرة/الوالد…): بتتشال برضه
     return null;
   }
   // الحساب نفسه: يوم بيوم، وكل يوم بياخد (المعدل السنوي ÷ عدد أيام سنته)، والمجموع بيتقرّب لكل سنة ميلادية
@@ -3193,6 +3205,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const taken = Object.assign({}, saved.taken || {}), notes = Object.assign({}, saved.notes || {});
     const auto = [...(lv.data || []).map((r) => ({ r, k: lbKind(r, false) })), ...(sc.data || []).filter((r) => /إعار|اعار/.test(r.secondment_type || "")).map((r) => ({ r, k: lbKind(r, true) }))]
       .filter((x) => x.k && x.r.start_date);
+    // الإجازات والإعارات اللي في نصوص الملف القديم بس (ومش متسجلة كسجل بنفس رقم القرار) بتدخل برضه
+    const haveNo = new Set([...(lv.data || []), ...(sc.data || [])].map((r) => toEn(String(r.decision_number || "")).replace(/\D/g, "")).filter(Boolean));
+    [...legacyEvents("leaves_text", (e.legacy || {}).leaves_text), ...legacyEvents("loans_text", (e.legacy || {}).loans_text)]
+      .filter((x) => x.date && x.end && x.kind !== "عودة / قطع" && (!x.no || !haveNo.has(x.no)))
+      .forEach((x) => { const r = { leave_type: x.desc, start_date: x.date, end_date: x.end || null, decision_number: x.no ? x.no + " — من الملف القديم" : "من الملف القديم", destination_country: x.country, direction: "" };
+        const k = lbKind(r, false); if (k) auto.push({ r, k }); });
     const render = () => {
       const end = $("#lend").value, endE = term && term.termination_date && term.termination_date < end ? term.termination_date : end;
       const excl = [...auto.filter((x) => P.exclKinds.includes(x.k) && x.r.start_date <= endE).map((x) => ({ from: x.r.start_date, to: x.r.end_date || endE, label: `${x.k} (قرار ${x.r.decision_number || "-"})` })),
@@ -4270,7 +4288,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ${rqLate(r, t) ? `<div class="msg err">الطلب في المرحلة دي من ${rqDays(r)} يوم — المهلة ${t.sla_days} أيام.</div>` : ""}
       <div id="rmsg"></div>
       <div class="dgrid" style="grid-template-columns:1fr 1fr;gap:12px">
-        <div class="card" style="margin:0;padding:12px"><h3 style="margin-top:0">الموظف</h3>${e ? `<p><a href="#/employee/${e.id}"><b>${esc(e.full_name)}</b></a><br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi><br>${e.current_post ? esc(e.current_post) : `${esc(e.job_title || "")} ${esc(e.job_level || "")}`}<br>${esc(e.work_entity || "")}</p>` : `<p class="hint">طلب على مستوى الجهة.</p>`}</div>
+        <div class="card" style="margin:0;padding:12px"><h3 style="margin-top:0">الموظف</h3>${e ? `<p><a href="#/employee/${e.id}"><b>${esc(e.full_name)}</b></a><br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi><br>${e.current_post ? esc(e.current_post) : `${esc(e.job_title || "")} ${esc(e.job_level || "")}`}<br>${esc(e.work_entity || "")}${r.type_code === "lv_cash" && can("leave_balance") ? `<br><a class="btn gold" href="#/leavebal?e=${e.id}">استمارة رصيد الإجازات السابقة</a>` : ""}${/^(settle_|appoint_)/.test(r.type_code || "") && can("admin") ? `<br><a class="btn light" href="#/wages?t=ledger&e=${e.id}">صحيفة المرتب</a>` : ""}</p>` : `<p class="hint">طلب على مستوى الجهة.</p>`}</div>
         <div class="card" style="margin:0;padding:12px"><h3 style="margin-top:0">بيانات الطلب</h3>${dPairs.map(([a, b]) => `<div><b>${esc(a)}:</b> ${esc(b)}</div>`).join("") || `<span class="hint">—</span>`}${r.details.notes ? `<div><b>ملاحظات:</b> ${esc(r.details.notes)}</div>` : ""}
           ${canEdit ? `<details class="no-print" style="margin-top:6px"><summary style="cursor:pointer">تعديل بيانات الطلب</summary><form id="rdf" class="filters" style="grid-template-columns:1fr 1fr">${t.fields.map((k) => RQ_FIELDS[k] ? `<label${k === "notes" ? ' style="grid-column:1/-1"' : ""}>${RQ_FIELDS[k][0]}${RQ_FIELDS[k][1](r.details[k])}</label>` : "").join("")}<button class="btn">حفظ</button></form></details>` : ""}</div></div>
       <h3>المستندات</h3><div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th><th>المستند</th><th>الملف</th><th>المراجعة</th><th class="no-print"></th></tr></thead><tbody>${t.docs.map(docRow).join("")}</tbody></table></div>
