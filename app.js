@@ -135,6 +135,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/monthly", label: "التقرير الشهري", show: () => can("admin") },
     { href: "#/cards", label: "الكارنيهات", show: () => isAdmin() },
     { href: "#/leaves", label: "الإجازات", show: () => can("leaves") },
+    { href: "#/leavebal", label: "رصيد الإجازات السابقة", show: () => can("leaves") },
     { href: "#/secondments", label: "الندب", show: () => can("secondments") },
     { href: "#/penalties", label: "الجزاءات", show: () => can("penalties") },
     { href: "#/promotions", label: "الترقيات", show: () => can("promotions") },
@@ -164,7 +165,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 29</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 31</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
@@ -229,7 +230,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(main)) return;
     $("#stats").innerHTML = cards.map((c, i) => `<a class="stat" href="${c[2]}"><b>${vals[i]}</b><span>${c[0]}</span></a>`).join("");
     $("#tiles").innerHTML = MENU.filter((m) => m.show() && m.href !== "#/home" && (!entityOnly() || ENTITY_MENU.includes(m.href))).map((m) =>
-      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/msgs" ? "رسائل وطلبات داخلية بين الأفراد والأقسام" : m.href === "#/employee/new" ? "تسجيل موظف جديد في قاعدة البيانات" : m.href === "#/monthly" ? "ملخص أرقام أي شهر وطباعته" : m.href === "#/cards" ? "طباعة كارنيه لموظف أو لجهة عمل كاملة" : m.href === "#/dash" ? "رسوم بيانية ملونة للعاملين والمعاش والتعيينات والتحركات" : m.href === "#/dq" ? "كشف المشاكل في البيانات وتصليحها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : m.href === "#/req" ? "تقديم الطلبات ورفع المستندات ومتابعتها لحد صدور القرار" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
+      `<a class="tile" href="${m.href}"><strong>${m.label}</strong><span>${m.href === "#/employees" ? "بحث في كل العاملين وفتح ملف أي موظف كامل" : m.href === "#/admin" ? "الحسابات والصلاحيات وسجل التدقيق" : m.href === "#/sadir" ? "قيد الوارد والصادر وخط سير الموضوعات وكشوف التسليم" : m.href === "#/inbox" ? "الموضوعات المحالة ليك وتسجيل اللي اتعمل فيها" : m.href === "#/msgs" ? "رسائل وطلبات داخلية بين الأفراد والأقسام" : m.href === "#/employee/new" ? "تسجيل موظف جديد في قاعدة البيانات" : m.href === "#/monthly" ? "ملخص أرقام أي شهر وطباعته" : m.href === "#/cards" ? "طباعة كارنيه لموظف أو لجهة عمل كاملة" : m.href === "#/dash" ? "رسوم بيانية ملونة للعاملين والمعاش والتعيينات والتحركات" : m.href === "#/dq" ? "كشف المشاكل في البيانات وتصليحها" : m.href === "#/docs" ? "الإفادات وبيانات الحالة والعلاقات الثقافية وإقرار الذمة المالية" : m.href === "#/lead" ? "مدد الوظائف القيادية والإشرافية والتنبيهات ومكاتبة الوزير ومحضر اللجنة" : m.href === "#/acad" ? "العمداء والوكلاء ورؤساء الأقسام ومدد شغلهم" : m.href === "#/scans" ? "رفع القرارات وقراءتها وربطها بملفات الموظفين" : m.href === "#/wages" ? "صحيفة تدرج المرتب ونوع التعيين والعلاوة الدورية" : m.href === "#/leavebal" ? "استمارة بحث رصيد أجازات سنوات سابقة وحساب المستحق للمقابل النقدي" : m.href === "#/budget" ? "الوظائف الممولة والمشغولة والخالية محسوبة من بيانات العاملين" : m.href === "#/req" ? "تقديم الطلبات ورفع المستندات ومتابعتها لحد صدور القرار" : (has(m.href.slice(2)) ? "تسجيل وتعديل وأرشفة " : "اطلاع على ") + m.label}</span></a>`).join("");
   }
 
   // ---------------------------------------------------------------- دليل العاملين
@@ -2656,6 +2657,163 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ${data.map((r) => `<tr><td>${esc(r.kind)}</td><td>${esc(incToLabel(r.adds_to, med))}</td><td>${esc(incCalcTxt(r))}</td><td>${money(incValue(r, cur && cur.nw))}</td><td>${esc(r.decision_number || "")} ${r.decision_date ? "— " + dm(r.decision_date) : ""}</td><td>${dm(r.effective_date)}</td><td>${esc(r.qualification || "")}</td></tr>`).join("")}</tbody></table></div>
       <p class="hint no-print"><a href="#/wages?t=inc&e=${e.id}">تعديل أو إضافة من شاشة الحوافز</a></p></div>`);
   }
+  // ---------------------------------------------------------------- استمارة بحث رصيد إجازات سنوات سابقة (QF-06/PSA/PR-01)
+  const LB_EXCL_DEF = ["تحسين الدخل", "إعارة خارجية", "إعارة داخلية", "إجازة خاصة لظروف خاصة", "إجازة خاصة بدون مرتب", "إجازة دراسية / بعثة"];  // كله بيتشال ما عدا رعاية الطفل ومرافقة الزوج
+  const LB_EXCL_ALL = ["تحسين الدخل", "إعارة خارجية", "إعارة داخلية", "إجازة خاصة لظروف خاصة", "إجازة خاصة بدون مرتب", "رعاية الطفل", "مرافقة الزوج أو الزوجة", "إجازة دراسية / بعثة"];
+  function lbKind(r, isSec) {   // نوع الإجازة كما في قائمة الاستبعاد
+    const t = (isSec ? (r.secondment_type || "") : (r.leave_type || "")).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه");
+    const out = /خارج/.test(r.direction || "") || /^(?!.*(مصر|القاهر|الجيز)).+/.test(r.destination_country || "") && (r.destination_country || "") !== "";
+    if (/تحسين/.test(t)) return "تحسين الدخل";
+    if (/اعار/.test(t)) return out ? "إعارة خارجية" : "إعارة داخلية";
+    if (/رعايه/.test(t)) return "رعاية الطفل";
+    if (/مرافق/.test(t)) return "مرافقة الزوج أو الزوجة";
+    if (/ظروف/.test(t)) return "إجازة خاصة لظروف خاصة";
+    if (/بدون مرتب|بدون اجر/.test(t)) return "إجازة خاصة بدون مرتب";
+    if (/دراس|بعث|منحه/.test(t)) return "إجازة دراسية / بعثة";
+    return null;
+  }
+  // الحساب نفسه: يوم بيوم، وكل يوم بياخد (المعدل السنوي ÷ عدد أيام سنته)، والمجموع بيتقرّب لكل سنة ميلادية
+  function lbCompute(o) {
+    const A = D(o.actual), B = D(o.birth), E = D(o.end), V = D(o.virtual) || A;
+    if (!A || !E) return { rows: [], err: !A ? "تاريخ التعيين الفعلي مش متسجل للموظف." : "تاريخ نهاية الاستمارة مش مظبوط." };
+    const DAY = 864e5, S = new Date(A); S.setUTCMonth(S.getUTCMonth() + 6);
+    if (S.getUTCDate() !== A.getUTCDate()) S.setUTCDate(0);
+    const ex = (o.excl || []).map((p) => [D(p.from), D(p.to) || E]).filter((p) => p[0]).sort((a, b) => a[0] - b[0]);
+    const isEx = (t) => ex.some(([f, x]) => t >= f && t <= x);
+    const base = o.tenBase === "virtual" ? V : A;
+    const tenDays = Math.round((addY(base, 10) - base) / DAY);
+    const age50 = B ? addY(B, 50) : null;
+    const yrs = {}; let served = 0, firstLeft = 365;
+    // الخدمة قبل بداية الاستحقاق بتتحسب في الـ10 سنين (من تاريخ الأساس)
+    for (let t = base.getTime(); t < S.getTime() && t <= E.getTime(); t += DAY) if (!isEx(new Date(t))) served++;
+    for (let t = S.getTime(); t <= E.getTime(); t += DAY) {
+      const d = new Date(t), y = d.getUTCFullYear(), Y = yrs[y] || (yrs[y] = { due: 0, ex: 0, rates: {} });
+      if (isEx(d)) { Y.ex++; continue; }
+      served++;
+      let rate;
+      if (firstLeft > 0) { rate = +o.r1 || 15; firstLeft--; }
+      else if (age50 && d >= age50) rate = +o.r4 || 45;
+      else if (served > tenDays) rate = +o.r3 || 30;
+      else rate = +o.r2 || 21;
+      const diy = (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365;
+      Y.due += rate / diy; Y.rates[rate] = (Y.rates[rate] || 0) + 1;
+    }
+    const rows = Object.keys(yrs).sort().map((y) => {
+      const Y = yrs[y], note = [];
+      const rs = Object.keys(Y.rates).map(Number).sort((a, b) => a - b);
+      if (rs.length) note.push(rs.map((r) => `${r} يوم/سنة (${Y.rates[r]} يوم خدمة)`).join(" ثم "));
+      if (Y.ex) note.push(`مستبعد ${Y.ex} يوم`);
+      return { year: +y, due: Math.round(Y.due), note: note.join(" — ") };
+    });
+    return { rows, start: S, age50 };
+  }
+  async function pageLeaveBal(params) {
+    const ro = !has("leaves");
+    shell("#/leaves", `<div class="card"><h2>حساب رصيد إجازات السنوات السابقة</h2>
+      <p class="hint">استمارة بحث رصيد أجازات سنوات سابق (QF-06/PSA/PR-01). الحساب من تاريخ التعيين الفعلي، وأول 6 شهور مستقصاة، وأول سنة 15 يوم، وبعدها 21، وبعد 10 سنين خدمة 30، ومن سن 50 بيبقى 45. والرصيد بيتحسب لكل سنة من يناير لديسمبر بنسبة المدة.</p>
+      <form id="lbF" class="filters no-print" style="grid-template-columns:2fr 1fr auto">
+        <label>الموظف (الاسم أو الرقم القومي ثم اختر)<input id="lq" autocomplete="off"><select id="ls" size="6" style="display:none"></select></label>
+        <label>نهاية الاستمارة<input type="date" id="lend" value="2017-06-30"></label>
+        <span style="align-self:end"><a class="btn light" href="#/leaves">رجوع للإجازات</a></span></form>
+      <div id="lbBox"></div></div>`);
+    let tm; const qi = $("#lq"), sl = $("#ls");
+    qi.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
+      let qb = sb.from("employees").select("id,full_name,national_id,work_entity").limit(12);
+      qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
+      const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((x, i) => `<option value="${i}">${esc(x.full_name)} — ${esc(x.national_id || "")} — ${esc(x.work_entity || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 250); };
+    sl.onchange = () => { const e = sl._d[+sl.value]; qi.value = e.full_name; sl.style.display = "none"; location.hash = "#/leavebal?e=" + e.id; };
+    const eid = params.get("e"); if (!eid) { $("#lbBox").innerHTML = `<div class="empty">اختار الموظف عشان تتحسب الاستمارة.</div>`; return; }
+    const box = $("#lbBox"); box.innerHTML = `<div class="empty">جاري الحساب…</div>`;
+    const [{ data: e }, lv, sc, tm2, fm] = await Promise.all([
+      sb.from("employees").select("*").eq("id", eid).single(),
+      sb.from("leaves").select("*").eq("employee_id", eid).eq("archived", false).order("start_date"),
+      sb.from("secondments").select("*").eq("employee_id", eid).eq("archived", false).order("start_date"),
+      sb.from("terminations").select("*").eq("employee_id", eid).eq("archived", false).order("termination_date"),
+      sb.from("leave_balance_forms").select("*").eq("employee_id", eid).maybeSingle().then((r) => r, () => ({ data: null, error: 1 }))]);
+    if (!e) { box.innerHTML = `<div class="msg err">الموظف مش موجود.</div>`; return; }
+    if (fm.error) { box.innerHTML = `<div class="msg err">الشاشة دي محتاجة تحديث قاعدة البيانات (الإصدار 30). شغّل update_all.py.</div>`; return; }
+    qi.value = e.full_name;
+    const saved = fm.data || {}, P = Object.assign({ tenBase: "actual", r1: 15, r2: 21, r3: 30, r4: 45, exclKinds: LB_EXCL_DEF, manual: [] }, saved.params || {});
+    const term = (tm2.data || [])[0];
+    if (saved.end_date) $("#lend").value = saved.end_date;
+    const taken = Object.assign({}, saved.taken || {}), notes = Object.assign({}, saved.notes || {});
+    const auto = [...(lv.data || []).map((r) => ({ r, k: lbKind(r, false) })), ...(sc.data || []).filter((r) => /إعار|اعار/.test(r.secondment_type || "")).map((r) => ({ r, k: lbKind(r, true) }))]
+      .filter((x) => x.k && x.r.start_date);
+    const render = () => {
+      const end = $("#lend").value, endE = term && term.termination_date && term.termination_date < end ? term.termination_date : end;
+      const excl = [...auto.filter((x) => P.exclKinds.includes(x.k) && x.r.start_date <= endE).map((x) => ({ from: x.r.start_date, to: x.r.end_date || endE, label: `${x.k} (قرار ${x.r.decision_number || "-"})` })),
+        ...P.manual.filter((m) => m.from)];
+      const c = lbCompute({ actual: e.appointment_date, virtual: e.appointment_date_virtual, birth: e.birth_date, end: endE, tenBase: P.tenBase, r1: P.r1, r2: P.r2, r3: P.r3, r4: P.r4, excl });
+      if (c.err) { box.innerHTML = `<div class="msg err">${esc(c.err)}</div>`; return; }
+      const rows = c.rows.map((r) => ({ ...r, taken: +taken[r.year] || 0, left: r.due - (+taken[r.year] || 0), note2: notes[r.year] || "" }));
+      const tot = rows.reduce((a, r) => (a.due += r.due, a.taken += r.taken, a.left += r.left, a), { due: 0, taken: 0, left: 0 });
+      const exTxt = excl.map((x) => `${x.label || "فترة مستبعدة"}: ${dm(x.from)} ← ${dm(x.to)}`);
+      box.innerHTML = `
+        <table class="st kv" style="width:100%;margin:10px 0"><tbody>
+          <tr><th>الاسم</th><td>${esc(e.full_name)}</td><th>تاريخ الميلاد</th><td>${dm(e.birth_date)}</td></tr>
+          <tr><th>تاريخ التعيين الفعلي</th><td>${dm(e.appointment_date) || "<b style='color:#b00'>مش متسجل</b>"}</td><th>المؤهل</th><td>${esc(e.qualification || "")}</td></tr>
+          <tr><th>تاريخ التعيين الافتراضي</th><td>${dm(e.appointment_date_virtual) || "-"}</td><th>الوظيفة</th><td>${esc(e.job_title || "")}</td></tr>
+          <tr><th>المستوى الوظيفي</th><td>${esc(e.job_level || "")}</td><th>المجموعة الوظيفية</th><td>${esc(e.job_group || "")}</td></tr>
+          <tr><th>رقم قرار إنهاء الخدمة</th><td>${esc(term ? term.decision_number || "" : "")}</td><th>تاريخه</th><td>${term ? dm(term.decision_date || term.termination_date) : ""}</td></tr>
+          <tr><th>سبب إنهاء الخدمة</th><td colspan="3">${esc(term ? term.termination_type || "" : "")}</td></tr>
+          <tr><th>أجازات مؤثرة على الرصيد</th><td colspan="3">${exTxt.length ? exTxt.map(esc).join("<br>") : "لا يوجد"}</td></tr></tbody></table>
+        <details class="no-print" style="margin:8px 0"><summary><b>إعدادات الحساب والفترات المستبعدة</b></summary>
+          <div class="filters" style="grid-template-columns:repeat(5,1fr);margin-top:8px">
+            <label>أول سنة<input type="number" id="r1" value="${P.r1}"></label><label>حتى 10 سنين<input type="number" id="r2" value="${P.r2}"></label>
+            <label>بعد 10 سنين<input type="number" id="r3" value="${P.r3}"></label><label>من سن 50<input type="number" id="r4" value="${P.r4}"></label>
+            <label>الـ10 سنين بتتحسب من<select id="tb"><option value="actual" ${P.tenBase === "actual" ? "selected" : ""}>التعيين الفعلي</option><option value="virtual" ${P.tenBase === "virtual" ? "selected" : ""}>التعيين الافتراضي</option></select></label></div>
+          <p><b>أنواع الإجازات اللي بتتستبعد من المدة:</b> ${LB_EXCL_ALL.map((k) => `<label style="display:inline-block;margin-left:12px"><input type="checkbox" class="xk" value="${k}" ${P.exclKinds.includes(k) ? "checked" : ""}> ${k}</label>`).join("")}</p>
+          <p><b>فترات مستبعدة يدوي</b> (لو مش متسجلة في شاشة الإجازات):</p>
+          <div id="mn">${P.manual.map((m, i) => `<div style="margin:4px 0">من <input type="date" class="mf" data-i="${i}" value="${esc(m.from || "")}"> إلى <input type="date" class="mt" data-i="${i}" value="${esc(m.to || "")}"> السبب <input class="ml" data-i="${i}" value="${esc(m.label || "")}"> <button type="button" class="btn light" data-mx="${i}">حذف</button></div>`).join("")}</div>
+          <button type="button" class="btn light" id="mAdd">+ فترة</button></details>
+        <div class="table-wrap"><table><thead><tr><th>السنة</th><th>المستحق</th><th>حصل على</th><th>المتبقي</th><th>ملاحظات</th></tr></thead><tbody>
+          <tr><td>بداية التعيين<br>${dm(e.appointment_date)}</td><td></td><td></td><td></td><td>السنة الأولى من تاريخ التعيين الفعلي وليس الافتراضي بعد مضي ستة أشهر من تاريخ التعيين (${dm(c.start)})</td></tr>
+          ${rows.map((r) => `<tr><td>${r.year}</td><td>${r.due}</td><td><input type="number" min="0" class="tk" data-y="${r.year}" value="${taken[r.year] ?? ""}" style="width:70px" ${ro ? "disabled" : ""}></td>
+            <td><b>${r.left}</b></td><td>${esc(r.note)}<br><input class="nt" data-y="${r.year}" value="${esc(r.note2)}" placeholder="ملاحظة" style="width:95%" ${ro ? "disabled" : ""}></td></tr>`).join("")}
+          <tr style="background:#eef2f7"><td><b>${dm(endE)}</b></td><td><b>${tot.due}</b></td><td><b>${tot.taken}</b></td><td><b>${tot.left}</b></td><td><b>إجمالي عدد الأيام المتبقية (${tot.left} يوم)</b></td></tr></tbody></table></div>
+        <p class="no-print">${ro ? "" : `<button class="btn" id="lbS">حفظ الاستمارة</button> `}<button class="btn light" id="lbP">طباعة / PDF / Word</button>
+          ${saved.updated_at ? `<span class="hint"> — آخر حفظ: ${new Date(saved.updated_at).toLocaleString("ar-EG")}</span>` : ""}</p>`;
+      // التعديلات
+      const rer = () => render();
+      ["r1", "r2", "r3", "r4"].forEach((k) => $("#" + k).onchange = (ev) => { P[k] = +ev.target.value; rer(); });
+      $("#tb").onchange = (ev) => { P.tenBase = ev.target.value; rer(); };
+      box.querySelectorAll(".xk").forEach((x) => x.onchange = () => { P.exclKinds = [...box.querySelectorAll(".xk:checked")].map((y) => y.value); rer(); });
+      box.querySelectorAll(".mf,.mt,.ml").forEach((x) => x.onchange = () => { const m = P.manual[+x.dataset.i]; m[x.classList.contains("mf") ? "from" : x.classList.contains("mt") ? "to" : "label"] = x.value; rer(); });
+      box.querySelectorAll("[data-mx]").forEach((b) => b.onclick = () => { P.manual.splice(+b.dataset.mx, 1); rer(); });
+      $("#mAdd").onclick = () => { P.manual.push({ from: "", to: "", label: "" }); rer(); box.querySelector("details").open = true; };
+      box.querySelector("details").open = !!P._open; box.querySelector("details").ontoggle = (ev) => { P._open = ev.target.open; };
+      box.querySelectorAll(".tk").forEach((x) => x.onchange = () => { taken[x.dataset.y] = x.value === "" ? undefined : +x.value; rer(); });
+      box.querySelectorAll(".nt").forEach((x) => x.onchange = () => { notes[x.dataset.y] = x.value; });
+      $("#lend").onchange = rer;
+      if ($("#lbS")) $("#lbS").onclick = async () => {
+        const p2 = Object.assign({}, P); delete p2._open;
+        const rec = { employee_id: e.id, end_date: $("#lend").value, params: p2, taken, notes, total_due: tot.due, total_taken: tot.taken, total_left: tot.left };
+        const { data, error } = await sb.from("leave_balance_forms").upsert(rec, { onConflict: "employee_id" }).select().single();
+        if (error) return alertBox(error.message);
+        saved.updated_at = (data && data.updated_at) || new Date().toISOString(); alertBox("اتحفظت الاستمارة ✓");
+      };
+      $("#lbP").onclick = () => {
+        const w = openDoc("استمارة بحث رصيد"); if (!w) return;
+        const kv = (a, b, c, d) => `<tr><td class="l">${a}</td><td>${b || ""}</td>${c ? `<td class="l">${c}</td><td>${d || ""}</td>` : `<td colspan="2"></td>`}</tr>`;
+        fillDoc(w, "استمارة بحث رصيد أجازات سنوات سابق", [`<div class="pg">
+          <table class="lh"><tr><td style="width:30%"><img src="${LOGO()}" style="height:18mm"><br><b>الإدارة العامة لعمليات الموارد البشرية<br>${esc(e.cadre || "كادر عام")} / الإجازات</b></td>
+          <td class="c"><b style="font-size:15pt">استمارة بحث رصيد<br>أجازات سنوات سابق</b><br><b>QF-06/PSA/PR-01</b></td><td style="width:20%"></td></tr></table>
+          <table class="d">${kv("الاسم", esc(e.full_name), "تاريخ الميلاد", dm(e.birth_date))}${kv("تاريخ التعيين", dm(e.appointment_date), "المؤهل", esc(e.qualification || ""))}
+            <tr><td class="l">الوظيفة</td><td colspan="3">${esc(e.job_title || "")}</td></tr>${kv("المستوى الوظيفي", esc(e.job_level || ""), "المجموعة الوظيفية", esc(e.job_group || ""))}
+            ${kv("رقم قرار إنهاء الخدمة", esc(term ? term.decision_number || "" : ""), "تاريخه", term ? dm(term.decision_date || term.termination_date) : "")}
+            <tr><td class="l">سبب إنهاء الخدمة</td><td colspan="3">${esc(term ? term.termination_type || "" : "")}</td></tr>
+            <tr><td class="l">أجازات مؤثرة ع الرصيد</td><td colspan="3" style="font-size:11pt">${exTxt.length ? exTxt.map(esc).join("<br>") : "لا يوجد"}</td></tr></table>
+          <p class="c" style="margin:4px 0"><b><u>بيان حساب المستحق من الاجازات</u></b></p>
+          <table class="d r"><tr><th>السنة</th><th>المستحق</th><th>حصل علي</th><th>المتبقي</th><th>ملاحظات</th></tr>
+            <tr><td>بداية التعيين</td><td></td><td></td><td></td><td style="font-size:10.5pt"><b>السنة الاولي من تاريخ التعيين الفعلي وليس الافتراضي بعد مضي ستة أشهر من تاريخ التعيين</b></td></tr>
+            ${rows.map((r) => `<tr><td>${r.year}</td><td>${r.due}</td><td>${r.taken || ""}</td><td>${r.left}</td><td style="font-size:10pt">${esc(r.note2 || "")}</td></tr>`).join("")}
+            <tr><td><b>${dm(endE)}</b></td><td><b>${tot.due}</b></td><td><b>${tot.taken}</b></td><td><b>${tot.left}</b></td><td><b>( إجمالي عدد الأيام المتبقية ${tot.left} يوم )</b></td></tr></table>
+          <table class="sg"><tr><td>الموظف المختص...</td><td>رئيس القسم ،،،</td><td>مدير الادارة ...</td><td>المدير العام ،،،</td></tr></table>
+          <p style="font-size:9pt;margin-top:20px">رقم الإصدار / التعديل ( 03 / ) — تاريخ الإصدار 30/7/2018</p></div>`]);
+      };
+    };
+    render();
+  }
   async function wagesInc(box, params, ro) {
     box.innerHTML = `<div class="empty">جاري التحميل…</div>`;
     let rows;
@@ -3757,6 +3915,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/scans") return pageScans(params);
     if (path === "#/wages") return pageWages(params);
     if (path === "#/budget") return pageBudget(params);
+    if (path === "#/leavebal") return pageLeaveBal(params);
     const tm = path.match(/^#\/topic\/(\d+)$/);
     if (tm) return pageTopic(tm[1]);
     const rk = path.replace("#/", "");
