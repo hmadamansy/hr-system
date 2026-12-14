@@ -165,7 +165,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 31</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 33</span>
       </nav>
       <main id="main">${inner}</main>`;
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
@@ -215,7 +215,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["العاملون بالخدمة", countOf("employees", (q) => q.eq("service_status", "بالخدمة").eq("archived", false)), "#/employees"],
       ["منتهية خدمتهم", countOf("employees", (q) => q.eq("service_status", "منتهية خدمته")), "#/employees?status=" + encodeURIComponent("منتهية خدمته")],
     ];
-    if (canRead.leaves()) cards.push(["إجازات سارية اليوم", countOf("leaves", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t)), "#/leaves"]);
+    if (canRead.leaves()) cards.push(["إجازات سارية اليوم", countOf("leaves", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t).or(`return_date.is.null,return_date.gt.${t}`)), "#/leaves"]);
     if (canRead.secondments()) cards.push(["ندب ساري اليوم", countOf("secondments", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t)), "#/secondments"]);
     if (canRead.penalties()) cards.push(["جزاءات سارية", countOf("penalties", (q) => q.eq("archived", false).eq("status", "ساري")), "#/penalties"]);
     if (canRead.terminations()) cards.push(["قرارات إنهاء خدمة", countOf("terminations", (q) => q.eq("archived", false)), "#/terminations"]);
@@ -589,14 +589,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       fields: [["leave_type", "نوع الإجازة", "list", LEAVE_TYPES, true], ["destination_country", "الدولة / المكان", "text"], ["destination_entity", "الجهة (المعار إليها / جهة العمل)", "text"],
         ["direction", "الاتجاه", "select", ["", "بالداخل", "بالخارج", "غير محدد"]], ["start_date", "من", "date"], ["end_date", "إلى", "date"],
         ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"],
-        ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
-      cols: [["leave_type", "النوع"], ["direction", "الاتجاه"], ["destination_country", "الدولة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"]] },
+        ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد", "منتهٍ", "عاد للعمل"]],
+        ["return_date", "تاريخ العودة للعمل", "date"], ["return_decision", "رقم قرار العودة", "text"], ["notes", "ملاحظات", "textarea"]],
+      cols: [["leave_type", "النوع"], ["direction", "الاتجاه"], ["destination_country", "الدولة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"], ["_state", "الحالة", "pstate"]] },
     secondments: { title: "الندب", single: "ندب", period: true, order: "start_date",
       fields: [["secondment_type", "النوع", "select", ["ندب"], true], ["direction", "الاتجاه", "select", ["", "من الجامعة إلى جهة أخرى", "إلى الجامعة", "داخلي"]],
         ["source_entity", "من جهة", "text"], ["destination_entity", "إلى جهة", "text"], ["destination_country", "الدولة", "text"],
         ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["duration_text", "المدة", "text"], ["decision_number", "رقم القرار", "text"],
-        ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد"]], ["notes", "ملاحظات", "textarea"]],
-      cols: [["secondment_type", "النوع"], ["direction", "الاتجاه"], ["destination_entity", "إلى جهة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"]] },
+        ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "text"], ["stage", "المرحلة", "list", ["مسجل", "معتمد", "تم التجديد", "منتهٍ", "عاد للعمل"]],
+        ["return_date", "تاريخ العودة للعمل", "date"], ["return_decision", "رقم قرار العودة", "text"], ["notes", "ملاحظات", "textarea"]],
+      cols: [["secondment_type", "النوع"], ["direction", "الاتجاه"], ["destination_entity", "إلى جهة"], ["start_date", "من", "date"], ["end_date", "إلى", "date"], ["decision_number", "رقم القرار"], ["_state", "الحالة", "pstate"]] },
     penalties: { title: "الجزاءات", single: "جزاء", order: "decision_date",
       fields: [["penalty_type", "الجزاء", "list", ["خصم", "إنذار", "لوم", "تأجيل علاوة", "حرمان من نصف العلاوة"], true], ["deduction_days", "أيام الخصم", "number"],
         ["reason", "السبب", "text"], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["penalty_date", "تاريخ توقيع الجزاء", "date"],
@@ -613,10 +615,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       fields: [["termination_type", "سبب الإنهاء", "list", ["الإحالة للمعاش لبلوغ سن الستين", "الاستقالة", "الوفاة", "الانقطاع عن العمل وفق الإجراءات القانونية", "العزل", "عدم اللياقة الصحية"], true],
         ["termination_date", "تاريخ الإنهاء", "date", null, true], ["decision_number", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"],
         ["authority", "السلطة المختصة", "list", ["رئيس الجامعة"]], ["notes", "ملاحظات", "textarea"]],
-      cols: [["termination_type", "السبب"], ["termination_date", "تاريخ الإنهاء", "date"], ["decision_number", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة"]],
+      cols: [["termination_type", "السبب"], ["termination_date", "تاريخ الإنهاء", "date"], ["decision_number", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة"], ["_state", "الحالة", "pstate"]],
       note: "تسجيل الإنهاء يجعل حالة الموظف «منتهية خدمته» تلقائيًا، وأرشفته تعيده «بالخدمة»." },
   };
-  const PERIOD_FILTERS = [["active", "سارية اليوم"], ["soon", "تنتهي خلال 60 يومًا"], ["ended", "منتهية"], ["noend", "بدون تاريخ نهاية"], ["", "الكل"]];
+  const PERIOD_FILTERS = [["active", "سارية اليوم"], ["soon", "تنتهي خلال 60 يومًا"], ["late", "انتهت ومتسجلش عودة أو تجديد"], ["back", "عادوا للعمل"], ["ended", "منتهية"], ["noend", "بدون تاريخ نهاية"], ["", "الكل"]];
   const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
   // ================================================================ أدوات مشتركة للتقارير والمستندات
@@ -1284,10 +1286,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function buildRoleQuery(cfg, qb, f0, q0) {
     const t = today();
     if (cfg.period) {
-      if (f0 === "active") qb = qb.lte("start_date", t).gte("end_date", t);
+      if (f0 === "active") qb = qb.lte("start_date", t).gte("end_date", t).or(`return_date.is.null,return_date.gt.${t}`);
       if (f0 === "soon") qb = qb.gte("end_date", t).lte("end_date", addDays(60));
       if (f0 === "ended") qb = qb.lt("end_date", t);
       if (f0 === "noend") qb = qb.is("end_date", null);
+      if (f0 === "late") qb = qb.lt("end_date", t).is("return_date", null).not("stage", "in", "(تم التجديد,منتهٍ)");
+      if (f0 === "back") qb = qb.not("return_date", "is", null);
     } else if (f0) qb = qb.eq("status", f0);
     const q = toEn(q0).trim();
     if (/^\d{6,}$/.test(q)) qb = qb.like("employees.national_id", `%${q}%`);
@@ -1344,8 +1348,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const link = (p) => { const u = new URLSearchParams(params); u.set("p", p); return `#/${key}?` + u; };
     lb.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الرقم القومي</th>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
       ${data.map((r, i) => `<tr><td><a href="#/employee/${r.employees.id}">${esc(r.employees.full_name)}</a><div class="hint">${esc(r.employees.work_entity || "")}</div></td>
-        <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${cell(r[k], kind)}</td>`).join("")}
-        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button>${ro ? "" : ` ${["leaves", "secondments"].includes(key) ? `<button class="btn light" data-i="${i}" data-act="renew">تجديد</button> ` : ""}<button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button>`}</td></tr>`).join("")}
+        <td class="num">${esc(r.employees.national_id || "")}</td>${cfg.cols.map(([k, , kind]) => `<td>${kind === "pstate" ? pState(r) : cell(r[k], kind)}</td>`).join("")}
+        <td class="no-print" style="white-space:nowrap"><button class="btn light" data-i="${i}" data-act="doc">مستند</button>${ro ? "" : ` ${["leaves", "secondments"].includes(key) ? `<button class="btn light" data-i="${i}" data-act="renew">تجديد</button> ${r.return_date ? "" : `<button class="btn light" data-i="${i}" data-act="back">عاد للعمل</button> `}` : ""}${key === "terminations" && !r.reinstated_date ? `<button class="btn light" data-i="${i}" data-act="reinst">عودة للخدمة</button> ` : ""}${key === "penalties" && r.status !== "ممحو" ? `<button class="btn light" data-i="${i}" data-act="erase">محو / سحب</button> ` : ""}<button class="btn light" data-i="${i}" data-act="edit">تعديل</button> <button class="btn light" data-i="${i}" data-act="arch">أرشفة</button>`}</td></tr>`).join("")}
       </tbody></table></div>
       <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} سجل</span>
         <span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
@@ -1353,6 +1357,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const r = data[+b.dataset.i];
       if (b.dataset.act === "doc") return docsForRecord(key, r);
       if (b.dataset.act === "edit") return openForm(key, r, () => { delete cache[key]; route(); });
+      if (b.dataset.act === "back") return openReturn(key, r, () => { delete cache[key]; route(); });
+      if (b.dataset.act === "reinst") return endModal($("#formBox"), { title: "عودة للخدمة — " + r.employees.full_name, color: "#1565c0",
+        hint: `إنهاء الخدمة (${esc(r.termination_type || "")} في ${dmy(r.termination_date)}) هيفضل متسجل، والموظف هيرجع «بالخدمة» من تاريخ العودة.`,
+        dateLabel: "تاريخ العودة للخدمة", reasons: ["إلغاء قرار إنهاء الخدمة", "حكم قضائي بالعودة", "سحب الاستقالة", "عودة بعد الانقطاع"],
+        save: async (v) => { delete cache[key]; const { error } = await sb.from("terminations").update({ reinstated_date: v.date, reinstated_decision: v.no || null,
+          notes: [r.notes, `عاد للخدمة في ${dm(v.date)}${v.no ? " بقرار " + v.no : ""}${v.why ? " — " + v.why : ""}${v.note ? " — " + v.note : ""}`].filter(Boolean).join(" | ") }).eq("id", r.id); return error && error.message; } });
+      if (b.dataset.act === "erase") return endModal($("#formBox"), { title: "محو / سحب الجزاء — " + r.employees.full_name, color: "#6a1b9a",
+        hint: `${esc(r.penalty_type || "")}${r.deduction_days ? " " + r.deduction_days + " يوم" : ""} — قرار ${esc(r.decision_number || "-")}.`,
+        dateLabel: "تاريخ المحو / السحب", reasons: ["محو الجزاء بانقضاء المدة", "سحب الجزاء بقرار", "إلغاء الجزاء بحكم"],
+        save: async (v) => { delete cache[key]; const { error } = await sb.from("penalties").update({ status: "ممحو", erasure_date: v.date,
+          notes: [r.notes, `${v.why || "محو"} في ${dm(v.date)}${v.no ? " بقرار " + v.no : ""}${v.note ? " — " + v.note : ""}`].filter(Boolean).join(" | ") }).eq("id", r.id); return error && error.message; } });
       if (b.dataset.act === "renew") return r.end_date ? openRenewal(key, r) : alertBox("السجل ده مالوش تاريخ نهاية، فمينفعش يتحسب تجديده. سجّل تاريخ النهاية الأول من «تعديل».");
       if (!confirm(`أرشفة هذا السجل (${r.employees.full_name})؟ يختفي من القوائم ويبقى في سجل التدقيق.`)) return;
       const { error: e2 } = await sb.from(key).update({ archived: true }).eq("id", r.id);
@@ -1360,6 +1375,60 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }));
   }
 
+  // نموذج صغير موحّد لأي «إنهاء / عودة» (تاريخ + قرار + سبب)
+  function endModal(host, { title, hint, dateLabel, defDate, reasons, color = "#2e7d32", save }) {
+    host.innerHTML = `<div class="card" style="background:#f4f8f4;border-color:${color}"><h3>${esc(title)}</h3>${hint ? `<p class="hint">${hint}</p>` : ""}
+      <form id="emF" class="filters" style="grid-template-columns:repeat(4,1fr)">
+        <label>${esc(dateLabel)}<input type="date" name="d" value="${defDate || today()}" required></label>
+        ${reasons ? `<label>السبب<input name="why" list="emR"><datalist id="emR">${reasons.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></label>` : ""}
+        <label>رقم القرار (اختياري)<input name="no"></label><label>ملاحظة<input name="nt"></label>
+        <span><button class="btn">حفظ</button> <button type="button" class="btn light" id="emC">إلغاء</button></span></form></div>`;
+    host.scrollIntoView({ behavior: "smooth" });
+    host.querySelector("#emC").onclick = () => { host.innerHTML = ""; };
+    host.querySelector("#emF").onsubmit = async (ev) => { ev.preventDefault(); const f = ev.target;
+      const err = await save({ date: f.d.value, why: f.why ? f.why.value.trim() : "", no: f.no.value.trim(), note: f.nt.value.trim() });
+      if (err) return alertBox(/column|left_date|reinstated/.test(err) ? "محتاج تحديث قاعدة البيانات (الإصدار 33). شغّل update_all.py." : err);
+      host.innerHTML = ""; route(); };
+  }
+  // حالة الإجازة / الندب: ساري، عاد للعمل، انتهى، تم التجديد، انتهى ومتسجلش عودة
+  function pState(r) {
+    const t = today(), tag0 = (txt, c) => `<span class="badge" style="background:${c};color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;white-space:nowrap">${txt}</span>`;
+    if ("termination_type" in r) return r.reinstated_date ? tag0("عاد للخدمة " + dmy(r.reinstated_date), "#2e7d32") : r.termination_date > t ? tag0("لسه مجاش ميعاده", "#b54708") : tag0("منتهية خدمته", "#912018");
+    const tag = (txt, c) => `<span class="badge" style="background:${c};color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;white-space:nowrap">${txt}</span>`;
+    if (r.return_date) return tag("عاد للعمل " + dmy(r.return_date), "#2e7d32");
+    if (r.stage === "تم التجديد") return tag("تم التجديد", "#1565c0");
+    if (r.stage === "منتهٍ") return tag("منتهٍ", "#607d8b");
+    if (!r.end_date) return tag("بدون تاريخ نهاية", "#8d6e63");
+    if (r.start_date && r.start_date > t) return tag("لم يبدأ", "#78909c");
+    if (r.end_date >= t) return tag("ساري", "#0277bd");
+    return tag("انتهى — متسجلش عودة", "#c62828");
+  }
+  // تسجيل العودة للعمل (انتهاء الندب أو قطع الإجازة قبل ميعادها أو بعده)
+  function openReturn(key, r, done) {
+    const box = $("#formBox"), single = key === "leaves" ? "الإجازة" : "الندب";
+    const def = r.end_date && r.end_date < today() ? addDaysTo(r.end_date, 1) : today();
+    box.innerHTML = `<div class="card" style="background:#eef7ee;border-color:#2e7d32"><h3>تسجيل العودة للعمل — ${esc(r.employees ? r.employees.full_name : "")}</h3>
+      <p class="hint">${esc(r.leave_type || r.secondment_type || "")} من ${dmy(r.start_date)} إلى ${dmy(r.end_date) || "—"}. تاريخ نهاية ${single} هيتعدّل لليوم اللي قبل العودة، والمدة القديمة بتفضل في الملاحظات.</p>
+      <form id="rtF" class="filters" style="grid-template-columns:repeat(4,1fr)">
+        <label>تاريخ العودة (استلام العمل)<input type="date" name="rd" value="${def}" required></label>
+        <label>رقم قرار العودة / الإنهاء (اختياري)<input name="rn"></label>
+        <label>تاريخ القرار<input type="date" name="rdd"></label>
+        <label>ملاحظة<input name="rx" placeholder="مثلًا: قطع الإجازة بناءً على طلبه"></label>
+        <span><button class="btn">حفظ العودة</button> <button type="button" class="btn light" id="rtC">إلغاء</button></span></form></div>`;
+    box.scrollIntoView({ behavior: "smooth" });
+    $("#rtC").onclick = () => { box.innerHTML = ""; };
+    $("#rtF").onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target, rd = f.rd.value;
+      if (r.start_date && rd <= r.start_date) return alertBox("تاريخ العودة لازم يكون بعد تاريخ البداية (" + dmy(r.start_date) + ").");
+      const newEnd = addDaysTo(rd, -1);
+      const note = [r.notes, `عاد للعمل في ${dm(rd)}${f.rn.value ? " بقرار " + f.rn.value : ""}${r.end_date && r.end_date !== newEnd ? ` (كانت تنتهي ${dm(r.end_date)})` : ""}${f.rx.value ? " — " + f.rx.value : ""}`].filter(Boolean).join(" | ");
+      const { error } = await sb.from(key).update({ return_date: rd, return_decision: f.rn.value || null, return_decision_date: f.rdd.value || null,
+        end_date: !r.end_date || newEnd < r.end_date || r.end_date < rd ? newEnd : r.end_date, stage: "عاد للعمل", notes: note }).eq("id", r.id);
+      if (error) return alertBox(/return_date/.test(error.message) ? "محتاج تحديث قاعدة البيانات (الإصدار 32). شغّل update_all.py." : error.message);
+      box.innerHTML = ""; done && done();
+    };
+  }
+  const addDaysTo = (iso, n) => { const d = D(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   function openForm(key, row, done, pre) {
     const cfg = ROLE_SCREENS[key], box = $("#formBox");
     const input = ([k, label, type, opts, req]) => {
@@ -2134,6 +2203,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return "min";
   }
   function postStatus(r) {
+    if (r.left_date) return { k: "left", t: `ترك الوظيفة ${dmy(r.left_date)}${r.left_reason ? " — " + r.left_reason : ""}`, n: null, c: "#607d8b" };
     const n = r.end_date ? daysTo(r.end_date) : null, a1 = +leadSet("a1"), a2 = +leadSet("a2");
     if (n === null) return { k: "na", t: "بدون تاريخ انتهاء", n, c: "#475467" };
     if (n < 0) return { k: "expired", t: `منتهية منذ ${-n} يوم`, n, c: "#912018" };
@@ -2182,20 +2252,21 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <td class="pt"><b>${esc(r.title || "")}</b>${r.place && r.place !== r.title ? `<div class="hint">${esc(r.place)}</div>` : ""}</td><td>${esc(r.level || "")}<div class="hint">${esc(r.mode || "")}</div></td><td class="num">${dmy(r.dec_date)}</td>
         <td class="num">${r.start_date || r.end_date ? `من ${dmy(r.start_date) || "—"}<br>إلى ${dmy(r.end_date) || "—"}` : "—"}</td>
         <td><span class="badge" style="background:${s.c};color:#fff;white-space:nowrap">${s.t}</span></td>
-        <td class="no-print pa">${ro ? "" : `<button class="btn light sm" data-ed="${r.id}">تعديل</button><button class="btn light sm" data-rn="${r.id}">تجديد</button>`}<button class="btn light sm" data-hs="${r.id}">السجل</button></td></tr>`; }).join("")}
+        <td class="no-print pa">${ro ? "" : `<button class="btn light sm" data-ed="${r.id}">تعديل</button><button class="btn light sm" data-rn="${r.id}">تجديد</button>${r.left_date ? "" : `<button class="btn light sm" data-lv="${r.id}">إنهاء الشغل</button>`}`}<button class="btn light sm" data-hs="${r.id}">السجل</button></td></tr>`; }).join("")}
       </tbody></table></div>`;
   }
   function bindPostTable(root, rows) {
     root.querySelectorAll("[data-ed]").forEach((b) => b.onclick = () => postForm(rows.find((r) => r.id === +b.dataset.ed)));
     root.querySelectorAll("[data-rn]").forEach((b) => b.onclick = () => renewForm([rows.find((r) => r.id === +b.dataset.rn)]));
     root.querySelectorAll("[data-hs]").forEach((b) => b.onclick = () => postHistory(rows.find((r) => r.id === +b.dataset.hs)));
+    root.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => { const r = rows.find((x) => x.id === +b.dataset.lv); postLeave("posts", r, $("#lForm")); });
     const sa = root.querySelector("#selAll"); if (sa) sa.onchange = () => root.querySelectorAll(".psel").forEach((c) => { c.checked = sa.checked; });
   }
   const selectedIds = (root) => [...root.querySelectorAll(".psel:checked")].map((c) => +c.value);
 
   function leadList(box, list, cat, params, ro) {
     const q = params.get("q") || "", f = params.get("f") || "all";
-    const FL = [["all", "الكل"], ["expired", "منتهية"], ["d30", "عاجل"], ["d60", "تنبيه"], ["ok", "سارية"], ["na", "بدون تاريخ"], ["ret", "يبلغ المعاش قبل نهاية المدة"]];
+    const FL = [["all", "الكل"], ["expired", "منتهية"], ["d30", "عاجل"], ["d60", "تنبيه"], ["ok", "سارية"], ["left", "تركوا الوظيفة"], ["na", "بدون تاريخ"], ["ret", "يبلغ المعاش قبل نهاية المدة"]];
     let L = list.filter((r) => f === "all" || (f === "ret" ? retiresBefore(r) : postStatus(r).k === f));
     if (q) { const w = norm(q).split(" "); L = L.filter((r) => w.every((x) => norm(`${r.name} ${r.title} ${r.place} ${r.level}`).includes(x))); }
     L.sort((a, b) => (a.end_date || "9999").localeCompare(b.end_date || "9999"));
@@ -2217,6 +2288,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
   // ---------- إضافة / تعديل
+  function postLeave(table, r, host) {
+    endModal(host, { title: "إنهاء شغل الوظيفة — " + (r.name || ""), color: "#607d8b",
+      hint: `${esc(r.title || r.post_type || "")} ${esc(r.place || r.faculty || "")} — من ${dmy(r.start_date) || "—"} إلى ${dmy(r.end_date) || "—"}. السجل بيفضل في البيان بحالة «ترك الوظيفة» ويخرج من التنبيهات.`,
+      dateLabel: "تاريخ ترك الوظيفة", defDate: r.end_date && r.end_date < today() ? r.end_date : today(),
+      reasons: ["انتهاء المدة وعدم التجديد", "إنهاء التكليف", "الإحالة للمعاش", "الاستقالة / الاعتذار", "النقل", "شغل وظيفة أعلى", "الوفاة"],
+      save: async (v) => { const { error } = await sb.from(table).update({ left_date: v.date, left_reason: v.why || null, left_decision: v.no || null,
+        notes: [r.notes, `ترك الوظيفة في ${dm(v.date)}${v.why ? " — " + v.why : ""}${v.no ? " بقرار " + v.no : ""}${v.note ? " — " + v.note : ""}`].filter(Boolean).join(" | ") }).eq("id", r.id); return error && error.message; } });
+  }
   function postForm(r, cat) {
     const box = $("#lForm"), v = (k) => esc(r ? r[k] ?? "" : "");
     box.innerHTML = `<form id="pf" class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">${r ? "تعديل" : "إضافة"} ${CATN[r ? r.cat : cat]}</h3>
@@ -2413,8 +2492,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <td class="pt"><b>${esc(r.post_type || "")}</b><div class="hint">${esc(r.faculty || "")}</div></td><td>${esc(r.department || "")}</td><td>${esc(r.mode || "")}</td>
         <td class="num">${r.start_date || r.end_date ? `من ${dmy(r.start_date) || "—"}<br>إلى ${dmy(r.end_date) || "—"}` : "—"}</td><td class="num">${esc([r.decision_no, dm(r.decision_date)].filter(Boolean).join(" — "))}</td>
         <td><span class="badge" style="background:${s.c};color:#fff;white-space:nowrap">${s.t}</span></td>
-        <td class="no-print pa">${ro ? "" : `<button class="btn light sm" data-ae="${r.id}">تعديل</button>`}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">لا توجد سجلات.</div>`;
-    const bind = () => box.querySelectorAll("[data-ae]").forEach((b) => b.onclick = () => acadForm(rows.find((r) => r.id === +b.dataset.ae)));
+        <td class="no-print pa">${ro ? "" : `<button class="btn light sm" data-ae="${r.id}">تعديل</button>${r.left_date ? "" : `<button class="btn light sm" data-al="${r.id}">إنهاء الشغل</button>`}`}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">لا توجد سجلات.</div>`;
+    const bind = () => { box.querySelectorAll("[data-ae]").forEach((b) => b.onclick = () => acadForm(rows.find((r) => r.id === +b.dataset.ae)));
+      box.querySelectorAll("[data-al]").forEach((b) => b.onclick = () => postLeave("academic_posts", rows.find((r) => r.id === +b.dataset.al), $("#aForm"))); };
     if (tab === "alerts") {
       const G = [["منتهية المدة", rows.filter((r) => postStatus(r).k === "expired")], ["تنتهي خلال 30 يومًا", rows.filter((r) => postStatus(r).k === "d30")], ["تنتهي خلال 60 يومًا", rows.filter((r) => postStatus(r).k === "d60")], ["بدون تاريخ انتهاء", rows.filter((r) => postStatus(r).k === "na")]];
       box.innerHTML = G.map(([l, L], i) => `<div class="card" style="padding:12px 16px"><div class="emp-head"><h3 style="margin:0">${l} <span class="badge">${L.length}</span></h3>${L.length ? `<span class="no-print"><button class="btn light" data-g="${i}">كشف PDF/Word</button></span>` : ""}</div>${L.length ? tbl(L) : `<p class="hint">لا يوجد. ✓</p>`}</div>`).join("");
@@ -3238,7 +3318,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const { data: L } = await sb.from(table).select("id,start_date,notes").eq("employee_id", eid).eq("archived", false).is("end_date", null); if (!L || !L.length) return false;
     const date = askDate(table === "leaves" ? "تاريخ العودة من الإجازة" : "تاريخ انتهاء الندب"); if (!date) return false;
     for (const x of L) { if (x.start_date && date < x.start_date) { alert("التاريخ قبل تاريخ البداية (" + dm(x.start_date) + ")"); return false; }
-      const { error } = await sb.from(table).update({ end_date: date, notes: [x.notes, "تم إنهاؤه بدون رقم قرار"].filter(Boolean).join(" — ") }).eq("id", x.id); if (error) { alertBox(error.message); return false; } }
+      const upd = table === "leaves" ? { end_date: addDaysTo(date, -1), return_date: date, stage: "عاد للعمل" } : { end_date: date, return_date: addDaysTo(date, 1), stage: "عاد للعمل" };
+      const { error } = await sb.from(table).update({ ...upd, notes: [x.notes, "تم إنهاؤه بدون رقم قرار"].filter(Boolean).join(" — ") }).eq("id", x.id); if (error) { alertBox(error.message); return false; } }
     return true;
   }
   async function pageDQ(params) {
