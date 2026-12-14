@@ -164,11 +164,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${MENU.filter(menuShow).map((m) => `<a class="nav ${m.href === active ? "on" : ""} ${m.soon ? "soon" : ""}" href="${m.href}">${m.label}</a>`).join("")}
         <span class="spacer"></span>
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
-        <span class="who">${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
+        <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 37</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 38</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
+    photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
     $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout("تم تسجيل الخروج."); });
     inboxBadge(); msgBadge().catch(() => {}); reqBadge().catch(() => {});
     if (entityOnly()) { const g = $("#gsf"); if (g) g.style.display = "none"; }
@@ -517,7 +518,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
 
   // ---------------------------------------------------------------- إدارة النظام
+  // دالة admin-users على السيرفر بتعرف الأدوار القديمة بس؛ الأدوار الجديدة (زي رصيد الإجازات السابقة) بتتحفظ بعدها بـ admin_set_roles
+  const EDGE_ROLES = ["admin", "leaves", "terminations", "penalties", "promotions", "secondments", "viewer", "correspondence", "service_docs", "leadership", "academic"];
+  function edgeRoles(body) {
+    if (!Array.isArray(body.roles)) return body;
+    const r = body.roles.filter((x) => EDGE_ROLES.includes(x)), b = Object.assign({}, body);
+    if (r.length) b.roles = r; else if (body.action === "create") b.roles = ["viewer"]; else delete b.roles;
+    return b;
+  }
   async function callAdmin(body) {
+    body = edgeRoles(body);
     const { data, error } = await sb.functions.invoke("admin-users", { body });
     if (!error) return { ok: true, data };
     let msg = error.message;
@@ -561,6 +571,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     });
     $("#cf").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!checked($("#cf"), "crole").length) return alertBox("اختر دورًا واحدًا على الأقل.");
       const btn = $("#cbtn"); btn.disabled = true;
       const r = await callAdmin({ action: "create", national_id: nidIn.value, display_name: $("#cname").value, password: $("#cpw").value, roles: checked($("#cf"), "crole") });
       btn.disabled = false;
@@ -592,6 +603,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         const show = (r, okText) => { msg.innerHTML = r.ok ? `<div class="msg ok">${okText}</div>` : `<div class="msg err">${esc(r.msg)}</div>`; };
         er.querySelector("[data-save]").addEventListener("click", async (ev) => {
           ev.target.disabled = true;
+          if (!checked(er, "er_" + nid).length) return alertBox("اختر دورًا واحدًا على الأقل.");
           let r = await callAdmin({ action: "update", national_id: nid, roles: checked(er, "er_" + nid), display_name: er.querySelector("[data-name]").value });
           if (r.ok) { const x = await sb.rpc("admin_set_roles", { p_nid: nid, p_roles: checked(er, "er_" + nid) }); if (x.error && !/function|schema cache/i.test(x.error.message)) r = { ok: false, msg: x.error.message }; }
           const pw = er.querySelector("[data-pw]").value;
