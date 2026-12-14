@@ -166,7 +166,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 38</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 39</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -215,13 +215,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
     const t = today();
     const cards = [
-      ["العاملون بالخدمة", countOf("employees", (q) => q.eq("service_status", "بالخدمة").eq("archived", false)), "#/employees"],
-      ["منتهية خدمتهم", countOf("employees", (q) => q.eq("service_status", "منتهية خدمته")), "#/employees?status=" + encodeURIComponent("منتهية خدمته")],
+      ["العاملون الإداريون بالخدمة", countOf("employees", (q) => q.eq("service_status", "بالخدمة").eq("archived", false).eq("is_faculty", false)), "#/employees?status=" + encodeURIComponent("بالخدمة") + "&kind=adm"],
+      ["منتهية خدمتهم (إداريين)", countOf("employees", (q) => q.eq("service_status", "منتهية خدمته").eq("archived", false).eq("is_faculty", false)), "#/employees?status=" + encodeURIComponent("منتهية خدمته") + "&kind=adm"],
     ];
     if (canRead.leaves()) cards.push(["إجازات سارية اليوم", countOf("leaves", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t).or(`return_date.is.null,return_date.gt.${t}`)), "#/leaves"]);
     if (canRead.secondments()) cards.push(["ندب ساري اليوم", countOf("secondments", (q) => q.eq("archived", false).lte("start_date", t).gte("end_date", t)), "#/secondments"]);
     if (canRead.penalties()) cards.push(["جزاءات سارية", countOf("penalties", (q) => q.eq("archived", false).eq("status", "ساري")), "#/penalties"]);
     if (canRead.terminations()) cards.push(["قرارات إنهاء خدمة", countOf("terminations", (q) => q.eq("archived", false)), "#/terminations"]);
+    if (canRead.academic()) cards.push(["أعضاء هيئة التدريس في المناصب الأكاديمية (منفصلين عن الإداريين)", countOf("academic_posts", (q) => q.eq("archived", false)), "#/acad"]);
     if (canRead.leadership()) cards.push(["وظائف قيادية وإشرافية تنتهي خلال 60 يومًا أو منتهية", countOf("posts", (q) => q.eq("archived", false).lte("end_date", addDays(60))), "#/lead?t=alerts"]);
     msgBadge(true).then((n) => { const h = $("#homeAlert"); if (n && h) h.insertAdjacentHTML("beforeend", `<a class="msg" href="#/msgs" style="display:block;text-decoration:none;background:#eef4ff;border:1px solid #84adff;color:#0a2a6b;margin-bottom:8px">✉️ عندك <b>${n}</b> رسالة جديدة لم تُقرأ. اضغط هنا لعرضها.</a>`); }).catch(() => {});
     inboxCache.t = 0; inboxBadge().then(() => {
@@ -265,7 +266,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const PAGE = 50;
   async function pageEmployees(params) {
     document.title = "دليل العاملين — نظام عمليات الموارد البشرية";
-    const q0 = params.get("q") || "", ent0 = params.get("entity") || "", st0 = params.get("status") || "", pg = Math.max(0, +params.get("p") || 0);
+    const q0 = params.get("q") || "", ent0 = params.get("entity") || "", st0 = params.get("status") || "", kind0 = params.get("kind") || "", pg = Math.max(0, +params.get("p") || 0);
     const main = shell("#/employees", `
       <div class="card">
         <div class="emp-head"><h2>دليل العاملين</h2>${isAdmin() ? `<a class="btn gold no-print" href="#/employee/new">+ إضافة موظف جديد</a>` : ""}</div>
@@ -276,6 +277,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             <option value="">الكل</option>
             <option ${st0 === "بالخدمة" ? "selected" : ""}>بالخدمة</option>
             <option ${st0 === "منتهية خدمته" ? "selected" : ""}>منتهية خدمته</option></select></label>
+          <label>الفئة<select id="kd"><option value="">الكل</option><option value="adm" ${kind0 === "adm" ? "selected" : ""}>الإداريين</option><option value="fac" ${kind0 === "fac" ? "selected" : ""}>أعضاء هيئة التدريس</option></select></label>
           <button class="btn">بحث</button>
         </form>
         <div id="res"><div class="empty">جاري البحث…</div></div>
@@ -290,11 +292,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const q = $("#q").value.trim(); if (q) u.set("q", q);
       if ($("#ent").value) u.set("entity", $("#ent").value);
       if ($("#st").value) u.set("status", $("#st").value);
+      if ($("#kd").value) u.set("kind", $("#kd").value);
       location.hash = "#/employees" + (u.toString() ? "?" + u : "");
     });
 
     let qb = sb.from("employees").select("id,employee_code,full_name,national_id,job_title,current_post,job_level,work_entity,service_status", { count: "exact" })
       .eq("archived", false);
+    if (kind0) qb = qb.eq("is_faculty", kind0 === "fac");
     const q = toEn(q0).trim();
     if (/^\d+$/.test(q)) qb = q.length >= 6 ? qb.like("national_id", `%${q}%`) : qb.or(`employee_code.eq.${q},id.eq.${q}`);
     else if (q) {
@@ -3665,13 +3669,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const [{ data: S, error }, { data: FU }] = await Promise.all([sb.rpc("stats_dashboard"), sb.rpc("stats_future")]);
     if (!document.body.contains(main)) return;
     if (error) { $("#dBoxS").innerHTML = `<div class="msg err">تعذّر: ${esc(error.message)}. شغّل سكربت التحديث update_all.py.</div>`; return; }
-    const kp = [["العاملون بالخدمة", S.active, "#1f4e79"], ["منتهية خدمتهم", S.ended, "#7f8c8d"], ["في إجازة الآن", S.on_leave, "#d4a017"], ["منتدبون الآن", S.seconded, "#16a085"], ["يبلغون الستين خلال سنة", S.retire_12m, "#c0392b"]];
+    const kp = [["العاملون الإداريون بالخدمة", S.active, "#1f4e79"], ["منتهية خدمتهم (إداريين)", S.ended, "#7f8c8d"], ["في إجازة الآن", S.on_leave, "#d4a017"], ["منتدبون الآن", S.seconded, "#16a085"], ["يبلغون الستين خلال سنة", S.retire_12m, "#c0392b"]];
     $("#dBoxS").innerHTML = `<div class="no-print" style="text-align:left;margin-bottom:8px"><button class="btn light" onclick="window.print()">طباعة اللوحة</button></div>
       <div class="kpis">${kp.map(([l, v, c]) => `<div class="kpi" style="background:${c}"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
       <h3 style="color:#12365a;margin:6px 0">النظرة المستقبلية</h3><div class="dgrid">
         ${columns("المستحقون للترقية بالأقدمية حسب السنة", (FU || {}).promo_due, "#2e8b57", "حسب تاريخ المستوى + 3 سنين (سنة من الأول (ب)).")}
         ${columns("وظائف قيادية وإشرافية تنتهي مدتها (بالشهر)", (FU || {}).posts_end, "#6c3fa0")}
-        ${columns("مناصب أكاديمية تنتهي مدتها (بالشهر)", (FU || {}).acad_end, "#2980b9")}
         ${columns("إجازات تنتهي خلال 6 شهور (بالشهر)", (FU || {}).leaves_end, "#d4a017")}
         ${hbars("الوظائف الخالية في استمارة 5 حسب المستوى", (FU || {}).vacant, "#c0392b")}
       </div><h3 style="color:#12365a;margin:14px 0 6px">الوضع الحالي</h3>
@@ -3688,7 +3691,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${donut("أسباب إنهاء الخدمة", S.term_types)}
         ${hbars("الإجازات السارية الآن حسب النوع", S.leaves_now, "#d4a017")}
         ${hbars("الجزاءات حسب النوع", S.penalties, "#b03a2e")}
-      </div>`;
+      </div>
+      <h3 style="color:#12365a;margin:14px 0 6px">أعضاء هيئة التدريس (منفصلين عن أعداد الإداريين)</h3>
+      <div class="kpis"><div class="kpi" style="background:#2980b9"><b>${fmt(S.acad_posts || 0)}</b><span>منصب أكاديمي (عميد / وكيل / رئيس قسم)</span></div>${S.faculty ? `<div class="kpi" style="background:#5b6b7f"><b>${fmt(S.faculty)}</b><span>عضو هيئة تدريس متسجل في بيانات العاملين (مش محسوب مع الإداريين)</span></div>` : ""}</div>
+      <div class="dgrid">${columns("مناصب أكاديمية تنتهي مدتها (بالشهر)", (FU || {}).acad_end, "#2980b9")}</div>`;
   }
 
   const DQ_ACT = { over60: "إنهاء خدمة", term_no_rec: "تسجيل إنهاء الخدمة", leave_noend: "تاريخ العودة", sec_noend: "تاريخ انتهاء الندب", contract_end: "إنهاء خدمة", no_appt: "إنهاء خدمة", no_title: "إنهاء خدمة", no_level: "إنهاء خدمة" };
