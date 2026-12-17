@@ -130,14 +130,18 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const { data: s } = await sb.auth.getSession();
     state.session = s.session;
     if (!state.session) return renderLogin();
+    if (!(await mfaGate())) return;
     const { data: prof, error } = await sb.from("profiles").select("id,display_name,national_id,roles,active").eq("id", state.session.user.id).maybeSingle();
     if (error || !prof) { await sb.auth.signOut(); return renderLogin("هذا الحساب غير مفعّل في السيستم. تواصل مع مدير النظام.", true); }
     if (!prof.active) { await sb.auth.signOut(); return renderLogin("هذا الحساب موقوف. تواصل مع مدير النظام.", true); }
     state.profile = prof;
+    // العمود ده بييجي من ملف 107؛ بنقراه لوحده عشان لو الملف لسه ما اتشغلش ما يقفلش الدخول
+    try { const r = await sb.from("profiles").select("must_change_pw").eq("id", prof.id).maybeSingle(); prof.must_change_pw = !!(r.data && r.data.must_change_pw); } catch (e) { prof.must_change_pw = false; }
     sb.from("login_log").insert({ user_id: prof.id, device: navigator.userAgent.slice(0, 200) }).then(() => {});
     // قرارات إنهاء الخدمة اللي تاريخها جه: الموظف يبقى «منتهية خدمته» من يومها
     sb.rpc("refresh_service_status").then(() => {}, () => {}); sb.rpc("refresh_current_posts").then(() => {}, () => {});
     await loadSettings().catch(() => {});
+    if (mfaNeeded()) { const f = await mfaFactors(); state.mfaEnrolled = f === null ? true : f.length > 0; }
     resetIdle();
     route();
   }
@@ -173,6 +177,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/req", label: "الطلبات الإلكترونية", show: () => hrScope() },
     { href: "#/inbox", label: "موضوعاتي", show: () => true },
     { href: "#/msgs", label: "الرسائل", show: () => true },
+    { href: "#/bin", label: "سلة المحذوفات", show: () => binSources().length > 0 },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
 
@@ -188,7 +193,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.filter((r) => !p.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 45</span>
+        <a class="nav" href="#/security">الأمان</a>${pwaButton()}
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 46</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -228,12 +234,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="quickSearch"><input id="qs" placeholder="ابحث عن موظف بالاسم أو الرقم القومي أو الكود…"><button class="btn gold">بحث</button></form>
       </div>
       <div id="homeAlert"></div>
+      <div id="homeDept"></div>
       <details class="card no-print" id="tourBox" style="padding:10px 16px"><summary style="cursor:pointer;font-weight:bold;color:var(--navy)">🎬 فيديو شرح النظام (اضغط للعرض)</summary>
         <video controls preload="none" style="width:100%;max-width:960px;margin-top:10px;border-radius:10px" src="tour.mp4?v=1" onerror="document.getElementById('tourBox').style.display='none'"></video></details>
       <div class="stats" id="stats"><div class="stat"><span>جاري حساب الإحصائيات…</span></div></div>
       <div class="card" id="todo" style="display:none"><h3 style="margin-top:0">محتاج إجراء</h3><div class="todo-list" id="todoL"></div></div>
       <div class="tiles" id="tiles"></div>`);
     $("#quickSearch").addEventListener("submit", (e) => { e.preventDefault(); location.hash = "#/employees?q=" + encodeURIComponent($("#qs").value.trim()); });
+    homeDept(main).catch(() => {});
 
     const t = today();
     const cards = [
@@ -260,7 +268,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (canRead.terminations()) { const b60 = new Date(); b60.setUTCFullYear(b60.getUTCFullYear() - 60); const b = b60.toISOString().slice(0, 10), b2 = new Date(Date.parse(b) + 90 * 864e5).toISOString().slice(0, 10);
       todo.push(["هيبلغوا سن المعاش خلال 90 يوم", countOf("employees", (q) => q.eq("archived", false).eq("service_status", "بالخدمة").gt("birth_date", b).lte("birth_date", b2)), "#/terminations?t=alerts", "#b54708"]); }
     if (canRead.leadership()) todo.push(["وظائف قيادية وإشرافية متسجلة من غير ما تتربط بموظف", countOf("posts", (q) => q.eq("archived", false).is("employee_id", null)), "#/lead", "#475467"]);
-    if (hrAdm()) todo.push(["مشاكل في جودة البيانات", countOf("v_data_quality", (q) => q), "#/dq", "#475467"]);
+    if (hrAdm() || has("hr_dq")) todo.push(["مشاكل في جودة البيانات", countOf("v_data_quality", (q) => q), "#/dq", "#475467"]);
     Promise.all(todo.map((x) => Promise.resolve(x[1]).catch(() => 0))).then((ns) => {
       const box = $("#todoL"); if (!box) return;
       const items = todo.map((x, i) => [x, +toEn(String(ns[i])).replace(/[^\d]/g, "") || 0]).filter(([, n]) => n > 0);
@@ -520,7 +528,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function pagePassword() {
     document.title = "تغيير كلمة المرور";
     shell("#/password", `<div class="card" style="max-width:480px">
-      <h2>تغيير كلمة المرور</h2><div id="pmsg"></div>
+      <h2>تغيير كلمة المرور</h2>${state.profile && state.profile.must_change_pw ? `<div class="msg err">لازم تغيّر كلمة المرور قبل ما تكمل استخدام النظام.</div>` : ""}<div id="pmsg"></div>
       <form id="pf">
         <label>كلمة المرور الجديدة<input id="p1" type="password" autocomplete="new-password" minlength="8" required></label>
         <label>تأكيد كلمة المرور<input id="p2" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -537,7 +545,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const { error } = await sb.auth.updateUser({ password: p1 });
       $("#pbtn").disabled = false;
       msg.innerHTML = error ? `<div class="msg err">تعذّر الحفظ: ${esc(error.message)}</div>` : `<div class="msg ok">تم تغيير كلمة المرور.</div>`;
-      if (!error) $("#pf").reset();
+      if (!error) {
+        $("#pf").reset();
+        if (state.profile && state.profile.must_change_pw) {
+          const x = await sb.rpc("pw_changed");
+          if (x.error) { msg.innerHTML = `<div class="msg err">اتغيّرت كلمة المرور لكن تعذّر تسجيل ده: ${esc(x.error.message)}</div>`; return; }
+          state.profile.must_change_pw = false; setTimeout(() => { location.hash = "#/home"; route(); }, 700);
+        }
+      }
     });
   }
 
@@ -579,6 +594,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <a class="btn ${on === "audit" ? "" : "light"}" href="#/admin/audit">سجل التدقيق</a>
     <a class="btn ${on === "logins" ? "" : "light"}" href="#/admin/logins">سجل الدخول</a>
     <a class="btn ${on === "titles" ? "" : "light"}" href="#/admin/titles">المسميات الوظيفية</a>
+    <a class="btn ${on === "access" ? "" : "light"}" href="#/admin/access">مين يشوف إيه</a>
+    <a class="btn ${on === "security" ? "" : "light"}" href="#/admin/security">الأمان</a>
+    <a class="btn ${on === "stamps" ? "" : "light"}" href="#/admin/stamps">المستندات الموثّقة</a>
     <a class="btn light" href="#/req?t=settings">إعدادات الطلبات</a></div>`;
 
   async function pageAdminUsers() {
@@ -614,7 +632,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const r = await callAdmin({ action: "create", national_id: nidIn.value, display_name: $("#cname").value, password: $("#cpw").value, roles: fullRoles });
       btn.disabled = false;
       $("#cmsg").innerHTML = r.ok ? `<div class="msg ok">تم إنشاء الحساب.</div>` : `<div class="msg err">${esc(r.msg)}</div>`;
-      if (r.ok) { const x = await sb.rpc("admin_set_roles", { p_nid: nidIn.value, p_roles: fullRoles }); if (x.error) { $("#cmsg").innerHTML = `<div class="msg err">اتعمل الحساب لكن تثبيت الأدوار فشل: ${esc(x.error.message)} — شغّل 105_departments.sql وعدّل الأدوار من «تعديل».</div>`; } $("#cf").reset(); loadUsers(); }
+      if (r.ok) { const x = await sb.rpc("admin_set_roles", { p_nid: nidIn.value, p_roles: fullRoles }); sb.rpc("admin_force_pw", { p_nid: nidIn.value }).then(() => {}, () => {}); if (x.error) { $("#cmsg").innerHTML = `<div class="msg err">اتعمل الحساب لكن تثبيت الأدوار فشل: ${esc(x.error.message)} — شغّل 105_departments.sql وعدّل الأدوار من «تعديل».</div>`; } $("#cf").reset(); loadUsers(); }
     });
     async function loadUsers() {
       const { data, error } = await sb.from("profiles").select("national_id,display_name,roles,active,created_at").order("display_name");
@@ -647,7 +665,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           let r = await callAdmin({ action: "update", national_id: nid, roles: fullRoles, display_name: er.querySelector("[data-name]").value });
           if (r.ok) { const x = await sb.rpc("admin_set_roles", { p_nid: nid, p_roles: fullRoles }); if (x.error && !/function|schema cache/i.test(x.error.message)) r = { ok: false, msg: x.error.message }; }
           const pw = er.querySelector("[data-pw]").value;
-          if (r.ok && pw) r = await callAdmin({ action: "reset_password", national_id: nid, password: pw });
+          if (r.ok && pw) { r = await callAdmin({ action: "reset_password", national_id: nid, password: pw }); if (r.ok) sb.rpc("admin_force_pw", { p_nid: nid }).then(() => {}, () => {}); }
           ev.target.disabled = false; show(r, pw ? "تم الحفظ وتغيير كلمة المرور." : "تم الحفظ.");
           if (r.ok) setTimeout(loadUsers, 900);
         });
@@ -665,7 +683,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
   // النسخ الاحتياطي: تلقائي يوميًا من GitHub (مشفّر) + زرار نسخة فورية على جهازك
   const BK_TABLES = ["employees", "leaves", "secondments", "penalties", "promotions", "terminations", "incentives", "posts", "academic_posts", "salary_entries", "payroll_wages",
-    "leave_balance_forms", "topics", "topic_actions", "decisions", "decision_employees", "budget_rows", "app_settings", "requests", "req_files", "msg_threads", "msg_posts"];
+    "leave_balance_forms", "topics", "topic_actions", "decisions", "decision_employees", "budget_rows", "app_settings", "requests", "req_files", "msg_threads", "msg_posts",
+    "profiles", "job_titles", "post_terms", "service_docs_log", "doc_verifications", "fac_people", "fac_leaves", "fac_vacancies", "fac_dept_map", "fac_leave_balance", "fac_req_types", "fac_requests", "fac_req_files", "fac_req_events",
+    "fac_wages", "fac_wage_pending", "fac_penalties", "fac_terminations", "fac_promotions", "fac_scans"];
   async function loadBackup() {
     const box = $("#bkBox"); if (!box) return;
     const { data, error } = await sb.from("backup_log").select("*").order("at", { ascending: false }).limit(5);
@@ -676,6 +696,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         : `<div class="msg err">مفيش ولا نسخة احتياطية متسجلة لحد دلوقتي. فعّل النسخ التلقائي (ملف backup.yml على GitHub) أو اعمل نسخة على جهازك من الزرار.</div>`}
       ${data && data.length > 1 ? `<p class="hint">النسخ اللي قبلها: ${data.slice(1).map((x) => `${new Date(x.at).toLocaleDateString("ar-EG")} (${esc(x.kind || "")})`).join(" — ")}</p>` : ""}
       <button class="btn gold" id="bkNow">نسخة احتياطية على جهازي الآن</button>
+      <p class="hint">النسخة دي للجداول بس. الصور والقرارات الممسوحة (الملفات) مش داخلة فيها؛ النسخ التلقائي اليومي على GitHub بياخد كل الجداول كمان.</p>
       <p class="hint">النسخة الفورية بتنزل ملف واحد (hr-backup-التاريخ.json.gz) فيه كل جداول السيستم. فيه بيانات شخصية: احفظه على جهازك أو فلاشة، <b>ومترفعوش على GitHub</b>. النسخة التلقائية بتتعمل كل يوم الفجر وبتبقى مشفّرة بكلمة سر.</p>`;
     $("#bkNow").onclick = async () => {
       const b = $("#bkNow"), out = { made_at: new Date().toISOString(), by: state.profile.display_name, tables: {} }; let n = 0;
@@ -911,6 +932,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return w;
   }
   function fillDoc(w, title, pages, opt = {}) {
+    if (QRNEXT) { opt = Object.assign({}, opt, { qr: QRNEXT }); QRNEXT = null; }
     if (!w) return;
     const d = w.document;
     d.body.className = opt.landscape ? "land" : "";
@@ -939,6 +961,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     w.addEventListener("beforeprint", fitFixed); setTimeout(fitFixed, 50); setTimeout(fitFixed, 600);
     d.querySelectorAll("#doc .pg, #doc .afp, #doc .stm, #doc .shp").forEach((p) => (p.querySelector(":scope > .fi") || p).insertAdjacentHTML("beforeend", `<div style="margin-top:14px;border-top:1px solid #999;padding-top:4px;font-size:10pt;font-family:Tahoma,Arial;color:#333">${esc(issuer)}</div>`));
     d.getElementById("pp").onclick = () => w.print();
+    if (opt.qr) addQr(w, opt.qr).then(() => { try { fitFixed(); } catch (e) { /* */ } });
     if (opt.fit) {
       const pages = () => d.querySelectorAll("#doc .pg");
       const fit = () => pages().forEach((p) => {
@@ -1183,6 +1206,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       } else if (key === "terminations") out = terminationDocs(rec, e);
       else if (key === "penalties") out = penaltyDocs(rec, e);
       else if (key === "promotions") out = promotionDecision([{ e, from: rec.from_level, to: rec.to_level, eff: rec.effective_date }], rec.effective_date);
+      QRNEXT = { kind: "قرار", title: out.title, subject: e.full_name };
       fillDoc(w, out.title, out.pages);
     } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر تجهيز المستند: ${esc(err.message)}</div>`; }
   }
@@ -1305,12 +1329,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const heads = ["الاسم", "الرقم القومي", "جهة العمل", ...A.heads];
       if (a === "csv") return downloadCsv(`${cfg.title} - ${g.label}`.slice(0, 60), heads, tableRows);
       if (a === "pdf") { const w = openDoc(g.label); return fillDoc(w, `${cfg.title} - ${g.label}`.slice(0, 70), [reportPage({ key, title: `${cfg.title}: ${g.label}`, sub: `حتى تاريخ ${dm(today())}`, cols: heads, rows: tableRows })], { landscape: true }); }
-      if (a === "erase") { const w = openDoc("قرار محو"); const o = erasureDecision(g.rows); return fillDoc(w, o.title, o.pages); }
-      if (a === "promo") { const w = openDoc("قرار ترقية"); const o = promotionDecision(g.rows, A.eff); return fillDoc(w, o.title, o.pages); }
+      if (a === "erase") { const w = openDoc("قرار محو"); const o = erasureDecision(g.rows); QRNEXT = { kind: "قرار", title: o.title }; return fillDoc(w, o.title, o.pages); }
+      if (a === "promo") { const w = openDoc("قرار ترقية"); const o = promotionDecision(g.rows, A.eff); QRNEXT = { kind: "قرار", title: o.title }; return fillDoc(w, o.title, o.pages); }
       if (a === "one") {
         if (A.renew) return docsForRecord(key, renewalOf(r));
         const w = openDoc("قرار");
         const o = key === "promotions" ? promotionDecision([r], A.eff) : terminationDocs({ termination_type: "الإحالة للمعاش لبلوغ سن الستين" }, r.e);
+        QRNEXT = { kind: "قرار", title: o.title, subject: r.e && r.e.full_name };
         return fillDoc(w, o.title, o.pages);
       }
       if (a === "bulk") {
@@ -1326,6 +1351,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
               pages.push(...(key === "leaves" ? leaveDocs(rn, x.employees, prior) : secondmentDocs(rn, x.employees, prior)).pages);
             });
           }
+          QRNEXT = { kind: "مجموعة قرارات", title: `${cfg.title} - ${g.label}`.slice(0, 70) };
           fillDoc(w, `${cfg.title} - ${g.label}`.slice(0, 70), pages);
         } catch (err) { w.document.body.innerHTML = `<div class="bar">تعذّر: ${esc(err.message)}</div>`; }
         return;
@@ -1450,7 +1476,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ev.preventDefault();
       const f = ev.target, kind = f.kind.value, v = (n) => (f[n] ? f[n].value.trim() : "");
       if (kind !== "free" && !emp) return alertBox("اختر الموظف من القائمة الأول.");
-      if (kind === "free") { const w = openDoc("مذكرة"); const o = freeMemo(key, emp); return fillDoc(w, o.title, o.pages); }
+      if (kind === "free") { const w = openDoc("مذكرة"); const o = freeMemo(key, emp); QRNEXT = { kind: "مذكرة", title: o.title, subject: emp && emp.full_name }; return fillDoc(w, o.title, o.pages); }
       if (kind === "leave" || kind === "sec") {
         const s = D(v("start")); if (!s) return alertBox("اكتب تاريخ البداية.");
         const n = Math.max(1, Math.min(6, +v("years") || 1));
@@ -1463,6 +1489,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (kind === "pen") o = penaltyDocs({ penalty_type: v("type") || BL, deduction_days: +v("days") || null, reason: v("reason") }, emp);
       if (kind === "term") o = terminationDocs({ termination_type: v("type"), termination_date: v("date") || null }, emp);
       if (kind === "promo") o = promotionDecision([{ e: emp, from: emp.job_level, to: v("type") || (nextLevel(emp.job_level) || {}).to, eff: v("date") }], v("date"));
+      QRNEXT = { kind: kind === "pen" || kind === "term" || kind === "promo" ? "قرار" : "مستند", title: o.title, subject: emp.full_name };
       fillDoc(w, o.title, o.pages);
     });
     $("#sSave").onclick = () => { putSet("head_" + key, $("#sHead").value); putSet("sign_memo", $("#sMemo").value); putSet("sign_secretary", $("#sSec").value);
@@ -2631,6 +2658,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     form.querySelectorAll("[data-chip]").forEach((c) => c.addEventListener("click", () => { form.to.value = c.dataset.chip; refresh(); }));
     $("#dPrint").addEventListener("click", async () => {
       const a = args(), w = openDoc(D_NAMES[tab]);
+      QRNEXT = { kind: D_NAMES[tab], title: `${D_NAMES[tab]} - ${d.e.full_name}`, subject: d.e.full_name };
       fillDoc(w, `${D_NAMES[tab]} - ${d.e.full_name}`, [html()]);
       if (has("service_docs") && !FACD) await sb.from("service_docs_log").insert({ employee_id: d.e.id, doc_type: D_NAMES[tab], addressed_to: a.to || a.purpose || null, params: Object.assign({ tab }, a) });
     });
@@ -4384,12 +4412,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const ent = ev.target.ent.value.trim();
       if (ent) list = list.concat(await fetchAll("employees", "id,full_name,national_id,job_title,current_post,job_level,work_entity,insurance_no", (q) => q.eq("archived", false).eq("service_status", "بالخدمة").eq("work_entity", ent)));
       if (!list.length) return alertBox("اختار موظف أو جهة عمل.");
-      const w = openDoc("كارنيهات"), ph = {};
+      const w = openDoc("كارنيهات"), ph = {}; const qc = await cardCodes("employees", list.map((e) => e.id));
       for (let i = 0; i < list.length; i += 100) { const paths = list.slice(i, i + 100).filter((e) => e.national_id).map((e) => `${e.national_id}.jpg`);
         if (!paths.length) continue; const { data } = await sb.storage.from("photos").createSignedUrls(paths, 3600); (data || []).forEach((x) => { if (x && x.signedUrl && !x.error) ph[(x.path || "").replace(/\.jpg$/, "")] = x.signedUrl; }); }
       const front = (e) => `<div class="idc"><div class="idh"><img src="${LOGO()}"><div><b>جامعة العاصمة</b><br>الإدارة العامة لعمليات الموارد البشرية</div></div>
         <div class="idb">${ph[e.national_id] ? `<img class="idp" src="${ph[e.national_id]}" style="object-fit:cover;border:1pt solid #12365a">` : '<div class="idp">صورة</div>'}<div class="idt"><b style="font-size:11.5pt">${esc(e.full_name)}</b><br>${e.current_post ? esc(e.current_post) : `${esc(e.job_title || "")} ${esc(e.job_level || "")}`}<br>${esc(e.work_entity || "")}<br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi><br>الكود التأميني: <bdi>${esc(e.insurance_no || "—")}</bdi></div></div></div>`;
-      const back = () => `<div class="idc idk"><i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i><i class="bl b4"></i><div class="disc"></div><img class="lg3d" src="${LOGO()}">
+      const back = (e) => `<div class="idc idk">${cardQrImg(qc[e.id])}<i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i><i class="bl b4"></i><div class="disc"></div><img class="lg3d" src="${LOGO()}">
         <div class="idn"><b>الإدارة العامة لعمليات الموارد البشرية</b><span>جامعة العاصمة</span></div></div>`;
       const css = `<style>@page{size:A4;margin:5mm}.idsheet{display:grid;grid-template-columns:86mm 86mm;gap:3mm 6mm;justify-content:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         .cpg{width:178mm;margin:8px auto;page-break-after:always;background:#fff}.idc{box-sizing:border-box;width:86mm;height:54mm;border:1.2pt solid #12365a;border-radius:3mm;overflow:hidden;font-family:Tahoma,Arial;font-size:8.5pt;background:#fff;page-break-inside:avoid;position:relative}
@@ -4400,7 +4428,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         .idk .disc{position:absolute;left:50%;top:5mm;width:31mm;height:31mm;margin-left:-15.5mm;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0%,#eaf0f7 55%,#b7c6d9 100%);box-shadow:0 2mm 3.5mm rgba(0,0,0,.4),inset 0 -1.2mm 2.5mm rgba(0,0,0,.18),inset 0 1mm 1.5mm rgba(255,255,255,.9)}
         .idk .lg3d{position:absolute;left:50%;top:8.5mm;height:24mm;transform:translateX(-50%);filter:drop-shadow(0 1mm .8mm rgba(0,0,0,.4))}
         .idk .idn{position:absolute;left:0;right:0;bottom:0;padding:2mm 3mm 2.2mm;text-align:center;color:#fff;background:linear-gradient(0deg,rgba(6,24,44,.78),rgba(6,24,44,0));text-shadow:0 .3mm .8mm rgba(0,0,0,.6)}.idk .idn b{display:block;font-size:9.5pt;line-height:1.35}.idk .idn span{font-size:7.5pt;opacity:.9}</style>`;
-      const pages = []; for (let i = 0; i < list.length; i += 5) pages.push(`<div class="cpg"><div class="idsheet">${list.slice(i, i + 5).map((e) => front(e) + back()).join("")}</div></div>`);
+      const pages = []; for (let i = 0; i < list.length; i += 5) pages.push(`<div class="cpg"><div class="idsheet">${list.slice(i, i + 5).map((e) => front(e) + back(e)).join("")}</div></div>`);
       fillDoc(w, "كارنيهات العاملين", [css, ...pages]);
     };
   }
@@ -4679,6 +4707,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         pageReqOne(id);
       } catch (x) { btn.disabled = false; err(x.message || String(x)); } };
     $("#rRc").onclick = () => { const w = openDoc("إيصال استلام طلب");
+      QRNEXT = { kind: "إيصال استلام طلب", ref: r.ref_no, title: "إيصال استلام " + r.ref_no, subject: e ? e.full_name : null };
       fillDoc(w, "إيصال استلام " + r.ref_no, [`<div class="pg">${letterhead(t.review_role in HEAD_DEF ? t.review_role : "admin")}<p class="t">إيصال استلام طلب إلكتروني</p>
         <table class="d"><tr><td class="l">رقم الطلب</td><td>${esc(r.ref_no)}</td><td class="l">تاريخ التقديم</td><td>${r.submitted_at ? dm(r.submitted_at.slice(0, 10)) : "لم يُقدَّم بعد"}</td></tr>
         <tr><td class="l">نوع الطلب</td><td colspan="3">${esc(t.name)}</td></tr><tr><td class="l">الجهة</td><td colspan="3">${esc(r.entity)}</td></tr>
@@ -4687,6 +4716,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <p><b>المستندات المرفوعة:</b></p><table class="d r"><tr><th>م</th><th>المستند</th><th>مرفوع</th></tr>${t.docs.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d.l)}</td><td>${latest[d.k] ? "✓" : d.req ? "✗ ناقص" : "—"}</td></tr>`).join("")}</table>
         <p class="j">يمكن متابعة الطلب برقمه من شاشة «الطلبات الإلكترونية».</p></div>`]); };
     const mb = $("#rMemo"); if (mb) mb.onclick = () => { const w = openDoc("مذكرة عرض");
+      QRNEXT = { kind: "مذكرة عرض", ref: r.ref_no, title: "مذكرة عرض " + r.ref_no, subject: e ? e.full_name : null };
       fillDoc(w, "مذكرة عرض " + r.ref_no, [memoPage({ key: t.review_role in HEAD_DEF ? t.review_role : "admin", cadre: e && e.cadre, to: /رئيس الجامعة/.test(t.extra_label || "") ? "president" : "secretary",
         title: `${t.name}${e ? " للسيد/ " + e.full_name : ""}`,
         pre: `مقدمه لسيادتكم الطلب الإلكتروني رقم (${r.ref_no}) الوارد من ${r.entity}${r.submitted_at ? " بتاريخ " + dm(r.submitted_at.slice(0, 10)) : ""} بشأن ${t.name}.`,
@@ -5073,7 +5103,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(box)) return;
     const pid = params.get("p");
     if (tab === "dir" && pid) return facPerson(box, F, +pid);
-    ({ dash: (b, f, p) => { facDash(b, f, p); facDashExtra(b, f); }, dir: facDir, councils: facCouncils, leaves: facLeaves, lb: facLeaveBal, pen: (b, f, p) => facExt("pen", b, f, p), promo: (b, f, p) => facExt("promo", b, f, p), term: (b, f, p) => facExt("term", b, f, p),
+    ({ dash: (b, f, p) => { facDash(b, f, p); facDashExtra(b, f); homeDept(b).catch(() => {}); }, dir: facDir, councils: facCouncils, leaves: facLeaves, lb: facLeaveBal, pen: (b, f, p) => facExt("pen", b, f, p), promo: (b, f, p) => facExt("promo", b, f, p), term: (b, f, p) => facExt("term", b, f, p),
       monthly: facMonthly, cards: facCards, scans: facScans, req: facReq, wages: facWages, vac: facVac, hire: facHire, dq: facDq, import: facImport }[tab] || facDash)(box, F, params);
   }
 
@@ -5478,7 +5508,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
 
-  const FAC_MENU = ["#/fac", "#/acad", "#/msgs", "#/inbox", "#/sadir", "#/facadd"];
+  const FAC_MENU = ["#/fac", "#/acad", "#/msgs", "#/inbox", "#/sadir", "#/facadd", "#/bin"];
   async function facDocData(id) {
     const F = await facLoad(), p = F.byId.get(+id); if (!p) return null;
     const L = F.leaves.filter((l) => l.person_id === p.id).sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""));
@@ -5978,7 +6008,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         .idk .disc{position:absolute;left:50%;top:5mm;width:31mm;height:31mm;margin-left:-15.5mm;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0%,#eaf0f7 55%,#b7c6d9 100%);box-shadow:0 2mm 3.5mm rgba(0,0,0,.4),inset 0 -1.2mm 2.5mm rgba(0,0,0,.18),inset 0 1mm 1.5mm rgba(255,255,255,.9)}
         .idk .lg3d{position:absolute;left:50%;top:8.5mm;height:24mm;transform:translateX(-50%);filter:drop-shadow(0 1mm .8mm rgba(0,0,0,.4))}
         .idk .idn{position:absolute;left:0;right:0;bottom:0;padding:2mm 3mm 2.2mm;text-align:center;color:#fff;background:linear-gradient(0deg,rgba(6,24,44,.78),rgba(6,24,44,0));text-shadow:0 .3mm .8mm rgba(0,0,0,.6)}.idk .idn b{display:block;font-size:9.5pt;line-height:1.35}.idk .idn span{font-size:7.5pt;opacity:.9}</style>`;
-  const facCardBack = () => `<div class="idc idk"><i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i><i class="bl b4"></i><div class="disc"></div><img class="lg3d" src="${LOGO()}">
+  const facCardBack = (q) => `<div class="idc idk">${cardQrImg(q)}<i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i><i class="bl b4"></i><div class="disc"></div><img class="lg3d" src="${LOGO()}">
         <div class="idn"><b>الإدارة العامة لعمليات الموارد البشرية</b><span>جامعة العاصمة</span></div></div>`;
   async function facCards(box, F, params) {
     const known = new Set(F.people.map((p) => p.nid)), colleges = facColleges(F);
@@ -6002,12 +6032,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ev.preventDefault(); let list = picked.slice(); const col = ev.target.col.value;
       if (col) list = list.concat(F.people.filter((p) => facActive(p) && p.college === col && !list.find((x) => x.id === p.id)));
       if (!list.length) return alertBox("اختار عضو أو كلية.");
-      const w = openDoc("كارنيهات هيئة التدريس"), ph = {};
+      const w = openDoc("كارنيهات هيئة التدريس"), ph = {}; const qc = await cardCodes("fac_people", list.map((p) => p.id));
       for (let i = 0; i < list.length; i += 100) { const paths = list.slice(i, i + 100).filter((e) => e.nid).map((e) => `${e.nid}.jpg`); if (!paths.length) continue;
         const { data } = await sb.storage.from("photos").createSignedUrls(paths, 3600); (data || []).forEach((x) => { if (x && x.signedUrl && !x.error) ph[(x.path || "").replace(/\.jpg$/, "")] = x.signedUrl; }); }
       const front = (p) => `<div class="idc"><div class="idh"><img src="${LOGO()}"><div><b>جامعة العاصمة</b><br>الإدارة العامة لعمليات الموارد البشرية — هيئة التدريس</div></div>
         <div class="idb">${ph[p.nid] ? `<img class="idp" src="${ph[p.nid]}" style="object-fit:cover;border:1pt solid #12365a">` : '<div class="idp">صورة</div>'}<div class="idt"><b style="font-size:11.5pt">${esc(facFullName(p))}</b><br>${esc(p.rank || "")}${p.dept ? " — " + esc(p.dept) : ""}<br>${esc(p.college || "")}<br>الرقم القومي: <bdi>${esc(p.nid || "")}</bdi><br>الكود التأميني: <bdi>${esc(p.insurance_no || "—")}</bdi></div></div></div>`;
-      const pages = []; for (let i = 0; i < list.length; i += 5) pages.push(`<div class="cpg"><div class="idsheet">${list.slice(i, i + 5).map((p) => front(p) + facCardBack()).join("")}</div></div>`);
+      const pages = []; for (let i = 0; i < list.length; i += 5) pages.push(`<div class="cpg"><div class="idsheet">${list.slice(i, i + 5).map((p) => front(p) + facCardBack(qc[p.id])).join("")}</div></div>`);
       fillDoc(w, "كارنيهات هيئة التدريس", [FAC_CARD_CSS, ...pages]);
     };
   }
@@ -6083,15 +6113,358 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const h = cards.join(""); if (h) box.insertAdjacentHTML("beforeend", h);
   }
 
+  // ================================================================ مولّد QR داخلي (بايت، تصحيح M، إصدارات 1–10) — بدون أي مكتبة خارجية
+  const QR = (() => {
+    const EXP = new Array(512), LOG = new Array(256); { let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 285; } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]; }
+    const mul = (a, b) => (a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]]);
+    const rsGen = (n) => { let g = [1]; for (let i = 0; i < n; i++) { const ng = new Array(g.length + 1).fill(0); g.forEach((c, j) => { ng[j] ^= c; ng[j + 1] ^= mul(c, EXP[i]); }); g = ng; } return g; };
+    const rsEnc = (data, n) => { const g = rsGen(n), r = new Array(n).fill(0); data.forEach((d) => { const f = d ^ r[0]; r.shift(); r.push(0); if (f) g.slice(1).forEach((c, i) => { r[i] ^= mul(c, f); }); }); return r; };
+    // [إجمالي الكلمات، كلمات التصحيح للبلوك، [[عدد، كلمات بيانات]...]]
+    const VER = { 1: [26, 10, [[1, 16]]], 2: [44, 16, [[1, 28]]], 3: [70, 26, [[1, 44]]], 4: [100, 18, [[2, 32]]], 5: [134, 24, [[2, 43]]], 6: [172, 16, [[4, 27]]], 7: [196, 18, [[4, 31]]],
+      8: [242, 22, [[2, 38], [2, 39]]], 9: [292, 22, [[3, 36], [2, 37]]], 10: [346, 26, [[4, 43], [1, 44]]] };
+    const ALIGN = { 1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50] };
+    const bch = (v, poly, bits) => { let d = v << bits; const hb = (x) => 31 - Math.clz32(x); while (hb(d) >= hb(poly)) d ^= poly << (hb(d) - hb(poly)); return (v << bits) | d; };
+    function make(text) {
+      const bytes = [...new TextEncoder().encode(text)];
+      let ver = 0; for (let v = 1; v <= 10; v++) { const dc = VER[v][2].reduce((s, [n, k]) => s + n * k, 0); if (bytes.length + 2 + (v > 9 ? 1 : 0) <= dc) { ver = v; break; } }
+      if (!ver) throw new Error("النص أطول من سعة الـQR");
+      const [total, ecn, grp] = VER[ver], dataCw = grp.reduce((s, [n, k]) => s + n * k, 0), bits = [];
+      const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >> i) & 1); };
+      put(4, 4); put(bytes.length, ver > 9 ? 16 : 8); bytes.forEach((b) => put(b, 8));
+      put(0, Math.min(4, dataCw * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+      const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+      for (let p = 0; cw.length < dataCw; p++) cw.push(p % 2 ? 17 : 236);
+      const blocks = []; let o = 0; grp.forEach(([n, k]) => { for (let i = 0; i < n; i++) { blocks.push(cw.slice(o, o + k)); o += k; } });
+      const ecs = blocks.map((b) => rsEnc(b, ecn)), fin = [], mx = Math.max(...blocks.map((b) => b.length));
+      for (let i = 0; i < mx; i++) blocks.forEach((b) => { if (i < b.length) fin.push(b[i]); }); for (let i = 0; i < ecn; i++) ecs.forEach((e) => fin.push(e[i]));
+      const fb = []; fin.forEach((c) => { for (let i = 7; i >= 0; i--) fb.push((c >> i) & 1); }); if (ver >= 2 && ver <= 6) for (let i = 0; i < 7; i++) fb.push(0);
+      const N = 17 + 4 * ver, M = Array.from({ length: N }, () => new Array(N).fill(null)), F = Array.from({ length: N }, () => new Array(N).fill(false));
+      const set = (r, c, v) => { M[r][c] = v ? 1 : 0; F[r][c] = true; };
+      const finder = (r0, c0) => { for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) { const rr = r0 + r, cc = c0 + c; if (rr < 0 || cc < 0 || rr >= N || cc >= N) continue;
+        set(rr, cc, (r >= 0 && r <= 6 && (c === 0 || c === 6)) || (c >= 0 && c <= 6 && (r === 0 || r === 6)) || (r >= 2 && r <= 4 && c >= 2 && c <= 4)); } };
+      finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
+      const ap = ALIGN[ver]; ap.forEach((r) => ap.forEach((c) => { if (F[r][c]) return; for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) set(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1); }));
+      for (let i = 8; i < N - 8; i++) { if (!F[6][i]) set(6, i, i % 2 === 0); if (!F[i][6]) set(i, 6, i % 2 === 0); }
+      set(N - 8, 8, 1);
+      const fmtPos = []; for (let i = 0; i <= 5; i++) fmtPos.push([[i, 8], [8, N - 1 - i]]); fmtPos.push([[7, 8], [8, N - 7]], [[8, 8], [8, N - 8]], [[8, 7], [N - 7, 8]]); for (let i = 9; i <= 14; i++) fmtPos.push([[8, 14 - i], [N - 15 + i, 8]]);
+      fmtPos.forEach(([[a, b], [c, d]]) => { F[a][b] = true; F[c][d] = true; });   // نحجزهم، وهنكتبهم بعد القناع
+      if (ver >= 7) { const vi = bch(ver, 0x1f25, 12); for (let i = 0; i < 18; i++) { const bt = (vi >> i) & 1, a = Math.floor(i / 3), b = i % 3 + N - 11; set(a, b, bt); set(b, a, bt); } }
+      const place = (mask) => {
+        const G = M.map((r) => r.slice()); let k = 0, up = true;
+        for (let c = N - 1; c > 0; c -= 2) { if (c === 6) c = 5; for (let i = 0; i < N; i++) { const r = up ? N - 1 - i : i; for (let d = 0; d < 2; d++) { const cc = c - d; if (F[r][cc]) continue;
+          let v = k < fb.length ? fb[k] : 0; k++; const m = [(r + cc) % 2 === 0, r % 2 === 0, cc % 3 === 0, (r + cc) % 3 === 0, (Math.floor(r / 2) + Math.floor(cc / 3)) % 2 === 0, (r * cc) % 2 + (r * cc) % 3 === 0, ((r * cc) % 2 + (r * cc) % 3) % 2 === 0, ((r + cc) % 2 + (r * cc) % 3) % 2 === 0][mask];
+          G[r][cc] = v ^ (m ? 1 : 0); } } up = !up; }
+        const f = bch(mask, 0x537, 10) ^ 0x5412;   // تصحيح M = 00
+        fmtPos.forEach(([p1, p2], i) => { const bit = (f >> i) & 1; G[p1[0]][p1[1]] = bit; G[p2[0]][p2[1]] = bit; });
+        return G;
+      };
+      const pen = (G) => { let s = 0;
+        for (let t = 0; t < 2; t++) for (let i = 0; i < N; i++) { let run = 1; for (let j = 1; j < N; j++) { const a = t ? G[j][i] : G[i][j], b = t ? G[j - 1][i] : G[i][j - 1]; if (a === b) { run++; if (run === 5) s += 3; else if (run > 5) s++; } else run = 1; } }
+        for (let r = 0; r < N - 1; r++) for (let c = 0; c < N - 1; c++) if (G[r][c] === G[r][c + 1] && G[r][c] === G[r + 1][c] && G[r][c] === G[r + 1][c + 1]) s += 3;
+        const pat = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0], pr = pat.slice().reverse();
+        for (let t = 0; t < 2; t++) for (let i = 0; i < N; i++) for (let j = 0; j <= N - 11; j++) { const seg = []; for (let k = 0; k < 11; k++) seg.push(t ? G[j + k][i] : G[i][j + k]); if (seg.every((v, k) => v === pat[k]) || seg.every((v, k) => v === pr[k])) s += 40; }
+        let dark = 0; G.forEach((r) => r.forEach((v) => { dark += v; })); s += Math.floor(Math.abs(dark * 20 - N * N * 10) / (N * N)) * 10; return s; };
+      let best = null, bs = 1e9; for (let m = 0; m < 8; m++) { const G = place(m), s = pen(G); if (s < bs) { bs = s; best = G; } }
+      return best;
+    }
+    // صورة PNG (data URL) — الوحدة px بكسل، والهامش الهادئ 4 وحدات
+    function png(text, px = 4) { const G = make(text), n = G.length + 8, c = document.createElement("canvas"); c.width = c.height = n * px; const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000"; G.forEach((r, y) => r.forEach((v, x) => { if (v) g.fillRect((x + 4) * px, (y + 4) * px, px, px); })); return c.toDataURL("image/png"); }
+    return { make, png };
+  })();
+
+  // ================================================================ الإصدار 46: سلة المحذوفات + QR التحقق + تأمين الحسابات + تقرير الصلاحيات + ملخص كل مدير + تثبيت التطبيق
+  const setCfg = (k, v) => { SETTINGS[k] = v; return sb.from("app_settings").upsert({ key: k, value: v }); };
+  const fdt = (s) => (s ? dm(String(s).slice(0, 10)) : "");
+
+  // تنسيقات الموبايل والتثبيت (بتتحط من هنا عشان ما نحتاجش نغيّر style.css)
+  (() => { const st = document.createElement("style"); st.textContent = `
+    @media (max-width:760px){
+      .topbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;gap:2px;padding:4px 8px;scrollbar-width:none}
+      .topbar::-webkit-scrollbar{display:none}
+      .topbar a.nav,.topbar .ver{white-space:nowrap;flex:none}.topbar .spacer{display:none}
+      #gsf{display:none!important}
+      main#main{padding:10px 8px}.card{padding:12px 10px}
+      .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+      .stats{grid-template-columns:repeat(2,1fr)}
+      input,select,textarea{font-size:16px}
+      .btn{padding:10px 14px}
+    }
+    @media (display-mode:standalone){.site-foot{font-size:11px}}`; document.head.appendChild(st); })();
+
+  // ---------------- سلة المحذوفات (كل اللي اتأرشف، مع الاسترجاع حسب صلاحية صاحبه)
+  const BIN_SRC = [
+    { t: "leaves", label: "إجازات", role: "leaves", emp: true, f: ["leave_type", "start_date", "end_date", "decision_number"] },
+    { t: "secondments", label: "ندب", role: "secondments", emp: true, f: ["destination_entity", "start_date", "end_date", "decision_number"] },
+    { t: "penalties", label: "جزاءات", role: "penalties", emp: true, f: ["penalty_type", "decision_number", "decision_date"] },
+    { t: "promotions", label: "ترقيات", role: "promotions", emp: true, f: ["from_level", "to_level", "effective_date"] },
+    { t: "terminations", label: "إنهاء خدمة", role: "terminations", emp: true, f: ["termination_type", "termination_date", "decision_number"] },
+    { t: "posts", label: "قيادية وإشرافية", role: "leadership", emp: true, f: ["post_type", "start_date", "end_date"] },
+    { t: "employees", label: "عاملون", role: "admin_hr", self: "full_name", f: ["national_id", "work_entity"] },
+    { t: "academic_posts", label: "مناصب أكاديمية", role: "academic", self: "name", f: ["post_type", "faculty", "department"] },
+    { t: "decisions", label: "قرارات ممسوحة (موارد بشرية)", role: "hr_scans", self: "title", f: ["category", "decision_number", "decision_date"] },
+    { t: "fac_people", label: "أعضاء هيئة التدريس", role: "admin_fac", self: "name", f: ["nid", "college", "rank"] },
+    { t: "fac_leaves", label: "إجازات/إعارات/ندب (تدريس)", role: "fac_leaves", fac: true, f: ["kind", "leave_type", "start_date", "end_date"] },
+    { t: "fac_penalties", label: "جزاءات (تدريس)", role: "fac_penalties", fac: true, f: ["penalty_type", "decision_no", "decision_date"] },
+    { t: "fac_terminations", label: "إنهاء خدمة (تدريس)", role: "fac_terminations", fac: true, f: ["termination_type", "termination_date", "decision_no"] },
+    { t: "fac_promotions", label: "ترقيات (تدريس)", role: "fac_promotions", fac: true, f: ["from_rank", "to_rank", "effective_date"] },
+    { t: "fac_scans", label: "قرارات ممسوحة (تدريس)", role: "fac_scans", self: "title", f: ["category", "decision_no", "decision_date"] },
+  ];
+  const binSources = () => BIN_SRC.filter((s) => has(s.role));
+  async function pageBin(params) {
+    const src = binSources(); if (!src.length) { location.hash = "#/home"; return; }
+    document.title = "سلة المحذوفات — نظام عمليات الموارد البشرية";
+    const cur = src.find((s) => s.t === params.get("s")) || src[0], q = params.get("q") || "";
+    const main = shell("#/bin", `<div class="card"><h2>🗑 سلة المحذوفات</h2><p class="hint">أي سجل اتحذف (اتأرشف) من شاشاتك بيظهر هنا، وتقدر ترجّعه بضغطة. الموضوعات اللي بتتحذف من الصادر والوارد بتتمسح نهائيًا ومش بتظهر هنا.</p>
+      <div class="tabs no-print">${src.map((s) => `<a class="tab ${s.t === cur.t ? "on" : ""}" href="#/bin?s=${s.t}">${s.label}</a>`).join("")}</div>
+      <form id="bnf" class="filters" style="grid-template-columns:2fr auto"><label>بحث بالاسم أو الرقم القومي<input name="q" value="${esc(q)}"></label><button class="btn" style="align-self:end">بحث</button></form>
+      <div id="bnL"><div class="empty">جاري التحميل…</div></div></div>`);
+    $("#bnf").onsubmit = (e) => { e.preventDefault(); location.hash = `#/bin?s=${cur.t}&q=` + encodeURIComponent(e.target.q.value.trim()); };
+    const emb = cur.emp ? ", employees(full_name,national_id)" : cur.fac ? ", fac_people(name,nid)" : "";
+    let r = await sb.from(cur.t).select("*" + emb).eq("archived", true).order("updated_at", { ascending: false }).limit(300);
+    if (r.error) r = await sb.from(cur.t).select("*").eq("archived", true).limit(300);
+    if (!document.body.contains(main)) return;
+    if (r.error) { $("#bnL").innerHTML = `<div class="msg err">${esc(r.error.message)}</div>`; return; }
+    const nameOf = (x) => cur.self ? x[cur.self] || "" : cur.emp ? (x.employees ? x.employees.full_name : "") : (x.fac_people ? x.fac_people.name : "");
+    const nidOf = (x) => cur.t === "employees" ? x.national_id : cur.t === "fac_people" ? x.nid : cur.emp ? (x.employees || {}).national_id : cur.fac ? (x.fac_people || {}).nid : "";
+    const qn = norm(q); let L = (r.data || []).filter((x) => !qn || norm(nameOf(x) + " " + (nidOf(x) || "")).includes(qn));
+    const desc = (x) => cur.f.map((k) => (/date/.test(k) ? fdt(x[k]) : x[k])).filter(Boolean).join(" — ");
+    $("#bnL").innerHTML = L.length ? `<div class="table-wrap"><table><thead><tr><th>الاسم / البند</th><th>التفاصيل</th><th>وقت الحذف</th><th class="no-print"></th></tr></thead><tbody>
+      ${L.map((x) => `<tr><td><b>${esc(nameOf(x) || "#" + x.id)}</b><div class="hint">${esc(nidOf(x) || "")}</div></td><td>${esc(desc(x))}</td><td class="num">${fdt(x.updated_at || x.created_at)}</td>
+        <td class="no-print"><button class="btn light" data-rs="${x.id}">↩ استرجاع</button></td></tr>`).join("")}</tbody></table></div>${(r.data || []).length >= 300 ? `<p class="hint">معروض أحدث 300 بس.</p>` : ""}` : `<div class="empty">السلة فاضية. ✓</div>`;
+    $("#bnL").querySelectorAll("[data-rs]").forEach((b) => { b.onclick = async () => {
+      if (!confirm("استرجاع السجل ده؟")) return; b.disabled = true;
+      const u = await sb.from(cur.t).update({ archived: false }).eq("id", +b.dataset.rs);
+      if (u.error) { b.disabled = false; alertBox("تعذّر الاسترجاع: " + u.error.message); return; }
+      FAC = null; route(); }; });
+  }
+
+  // ---------------- QR التحقق من المستندات
+  const verifyBase = () => location.origin + location.pathname.replace(/index\.html$/, "");
+  async function qrStamp(kind, ref, title, subject) {
+    try { const { data, error } = await sb.rpc("doc_stamp", { p_kind: kind, p_ref: ref || null, p_title: title || null, p_subject: subject || null }); return error || !data ? null : data; } catch (e) { return null; }
+  }
+  const qrBlock = (code) => `<div class="qrb" style="display:flex;gap:10px;align-items:center;margin-top:10px;font:9pt Tahoma,Arial;line-height:1.5;direction:rtl;text-align:right;page-break-inside:avoid">
+    <img src="${QR.png(`${verifyBase()}#/verify/${code}`, 5)}" style="width:26mm;height:26mm;flex:none;image-rendering:pixelated"><div>للتحقق من صحة هذا المستند امسح الرمز، أو افتح: <bdi dir="ltr">${verifyBase()}#/verify/${code}</bdi><br>رمز التحقق: <b dir="ltr">${code}</b></div></div>`;
+  // بيتحط في آخر كل صفحة رسمية بعد ما المستند يتفتح (لو التسجيل فشل المستند بيتطبع عادي من غير رمز)
+  async function addQr(w, q) {
+    const code = await qrStamp(q.kind, q.ref, q.title, q.subject); if (!code || !w || w.closed) return;
+    const html = qrBlock(code);
+    w.document.querySelectorAll("#doc .pg, #doc .afp, #doc .stm, #doc .shp").forEach((p) => (p.querySelector(":scope > .fi") || p).insertAdjacentHTML("beforeend", html));
+  }
+  async function cardCodes(table, ids) {
+    const out = {}; try { for (let i = 0; i < ids.length; i += 200) { const { data } = await sb.rpc("card_stamp", { p_table: table, p_ids: ids.slice(i, i + 200) }); (data || []).forEach((x) => { out[x.pid] = x.code; }); } } catch (e) { /* من غير رمز */ }
+    return out;
+  }
+  const cardQrImg = (code) => code ? `<img class="idq" src="${QR.png(`${verifyBase()}#/verify/${code}`, 6)}" style="position:absolute;right:3.5mm;top:3.5mm;width:19mm;height:19mm;image-rendering:pixelated;border-radius:1mm">` : "";
+  let QRNEXT = null;
+
+  // صفحة التحقق العامة (من غير تسجيل دخول)
+  async function pageVerify() {
+    const code = decodeURIComponent((location.hash.split("/verify/")[1] || "").split("?")[0]).trim();
+    document.title = "التحقق من مستند — جامعة العاصمة"; state.verifyShown = true;
+    app.innerHTML = `<div class="banner"><img src="banner.jpg" alt="جامعة العاصمة"></div><main id="main" style="max-width:640px;margin:18px auto"><div class="card" id="vbox"><h2>التحقق من صحة مستند</h2><div class="empty">جاري التحقق…</div></div></main>${FOOTER()}`;
+    const { data, error } = await sb.rpc("verify_doc", { p_code: code });
+    const box = $("#vbox"); if (!box) return;
+    const link = `<p class="hint" style="margin-top:14px"><a href="${verifyBase()}">فتح نظام عمليات الموارد البشرية</a></p>`;
+    if (error) { box.innerHTML = `<h2>التحقق من صحة مستند</h2><div class="msg err">تعذّر التحقق الآن. حاول مرة تانية بعد قليل.</div>${link}`; return; }
+    if (!data || !data.found) { box.innerHTML = `<h2>التحقق من صحة مستند</h2><div class="msg err" style="font-size:18px">✗ هذا الرمز غير مسجّل لدينا. المستند غير موثّق أو الرمز غير صحيح.</div><p class="hint">رمز التحقق: <bdi>${esc(code)}</bdi></p>${link}`; return; }
+    const ok = data.valid;
+    box.innerHTML = `<h2>التحقق من صحة مستند</h2><div class="msg ${ok ? "ok" : "err"}" style="font-size:18px">${ok ? (data.dynamic ? "✓ البطاقة سارية" : "✓ مستند صحيح وصادر من الإدارة العامة لعمليات الموارد البشرية") : "✗ " + (data.dynamic ? "البطاقة غير سارية" : "هذا المستند ملغى")}${!ok && data.revoked_reason ? `<br><small>${esc(data.revoked_reason)}</small>` : ""}</div>
+      <table class="st kv" style="width:100%;margin-top:10px"><tr><th>نوع المستند</th><td>${esc(data.kind || "")}</td></tr>${data.title ? `<tr><th>العنوان</th><td>${esc(data.title)}</td></tr>` : ""}${data.ref ? `<tr><th>الرقم</th><td>${esc(data.ref)}</td></tr>` : ""}
+      ${data.subject ? `<tr><th>صاحب الشأن</th><td>${esc(data.subject)}</td></tr>` : ""}${data.entity ? `<tr><th>جهة العمل</th><td>${esc(data.entity)}</td></tr>` : ""}<tr><th>تاريخ الإصدار</th><td>${fdt(data.issued_at)}</td></tr></table>
+      <p class="hint">لحماية الخصوصية بيظهر الاسم مختصرًا. اطابق الرقم والنوع مع المستند الورقي.</p>${link}`;
+  }
+
+  // المستندات الموثّقة (مدير النظام): بحث وإلغاء
+  async function pageAdminStamps(params) {
+    if (!isAdmin()) { location.hash = "#/home"; return; }
+    document.title = "المستندات الموثّقة — إدارة النظام";
+    const q = params.get("q") || "", main = shell("#/admin", `${adminTabs("stamps")}<div class="card"><h2>المستندات الموثّقة بـQR</h2><p class="hint">كل قرار أو مذكرة أو إفادة أو كارنيه بيتطبع بيتسجل هنا. لو مستند صدر بالخطأ تقدر تلغيه، وصفحة التحقق هتقول «ملغى».</p>
+      <form id="sqf" class="filters" style="grid-template-columns:2fr auto"><label>بحث (الكود أو الرقم أو العنوان أو الاسم)<input name="q" value="${esc(q)}"></label><button class="btn" style="align-self:end">بحث</button></form><div id="sqL"><div class="empty">جاري التحميل…</div></div></div>`);
+    $("#sqf").onsubmit = (e) => { e.preventDefault(); location.hash = "#/admin/stamps?q=" + encodeURIComponent(e.target.q.value.trim()); };
+    let qb = sb.from("doc_verifications").select("*").order("issued_at", { ascending: false }).limit(200);
+    const s = q.replace(/[%,()]/g, ""); if (s) qb = qb.or(`code.ilike.%${s}%,ref.ilike.%${s}%,title.ilike.%${s}%,subject.ilike.%${s}%`);
+    const { data, error } = await qb; if (!document.body.contains(main)) return;
+    if (error) { $("#sqL").innerHTML = `<div class="msg err">${/relation|schema cache/i.test(error.message) ? "محتاج تشغيل ملف 107_security_qr.sql." : esc(error.message)}</div>`; return; }
+    const L = (data || []).filter((x) => !s || [x.code, x.ref, x.title, x.subject].some((v) => String(v || "").toLowerCase().includes(s.toLowerCase())));
+    $("#sqL").innerHTML = L.length ? `<div class="table-wrap"><table><thead><tr><th>الكود</th><th>النوع</th><th>الرقم</th><th>العنوان</th><th>صاحب الشأن</th><th>أصدره</th><th>التاريخ</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${L.map((x) => `<tr><td class="num"><bdi>${esc(x.code)}</bdi></td><td>${esc(x.kind)}</td><td>${esc(x.ref || "")}</td><td>${esc(x.title || "")}</td><td>${esc(x.subject || "")}</td><td>${esc(x.issued_by_name || "")}</td><td class="num">${fdt(x.issued_at)}</td>
+        <td><span class="badge ${x.revoked ? "bad" : "ok"}">${x.revoked ? "ملغى" : "ساري"}</span></td><td><button class="btn light" data-rv="${esc(x.code)}" data-un="${x.revoked ? 1 : 0}">${x.revoked ? "إعادة التفعيل" : "إلغاء"}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">لا توجد مستندات.</div>`;
+    $("#sqL").querySelectorAll("[data-rv]").forEach((b) => { b.onclick = async () => {
+      const undo = b.dataset.un === "1", why = undo ? "" : (prompt("سبب الإلغاء (يظهر في صفحة التحقق):") || ""); if (!undo && !why) return;
+      const r = await sb.rpc("doc_revoke", { p_code: b.dataset.rv, p_reason: why, p_undo: undo }); if (r.error) return alertBox(r.error.message); route(); }; });
+  }
+
+  // ---------------- تأمين الحسابات: تغيير كلمة المرور الإجباري + التحقق بخطوتين (TOTP)
+  const MFA_DEF_ROLES = ["admin", "admin_hr", "admin_fac", "admin_docs"];
+  const mfaRoles = () => String(SETTINGS["mfa.roles"] || MFA_DEF_ROLES.join(",")).split(",").map((x) => x.trim()).filter(Boolean);
+  const mfaNeeded = () => SETTINGS["mfa.enforce"] === "on" && !!state.profile && (mfaRoles().includes("*") || state.profile.roles.some((r) => mfaRoles().includes(r)));
+  // بترجّع null لو خدمة التحقق مش متاحة (عشان ما نقفلش الدخول على حد بسبب عطل)
+  async function mfaFactors() { try { const { data, error } = await sb.auth.mfa.listFactors(); if (error || !data) return null; return (data.totp || []).filter((f) => f.status === "verified"); } catch (e) { return null; } }
+  // بعد الدخول بكلمة المرور: لو معاه تحقق مفعّل لازم يدخل الرمز
+  async function mfaGate() {
+    try {
+      const { data: a, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (error || !a) return true;
+      if (a.nextLevel === "aal2" && a.currentLevel !== "aal2") return await new Promise((resolve) => mfaChallengeUi(resolve));
+    } catch (e) { /* لو الخدمة مش متاحة ما نقفلش الدخول */ }
+    return true;
+  }
+  function mfaChallengeUi(done) {
+    app.innerHTML = `<div class="login-wrap"><div class="login-card"><div class="top"><img src="logo.png" alt=""><h1>التحقق بخطوتين</h1><p>افتح تطبيق المصادقة على موبايلك واكتب الرمز (6 أرقام)</p></div>
+      <form id="mf"><div id="mfm"></div><label>رمز التحقق<input id="mfc" class="ltr" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required></label>
+      <button class="btn block" id="mfb">تأكيد</button><p class="hint" style="margin-top:12px"><a href="#" id="mfx">خروج</a> — لو فقدت الموبايل كلّم مدير النظام يعيد ضبط التحقق.</p></form></div>${FOOTER()}</div>`;
+    $("#mfc").focus(); $("#mfx").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut().catch(() => {}); done(false); renderLogin(); };
+    $("#mf").onsubmit = async (e) => {
+      e.preventDefault(); const b = $("#mfb"); b.disabled = true;
+      try {
+        const { data: f } = await sb.auth.mfa.listFactors(), fac = ((f && f.totp) || []).find((x) => x.status === "verified") || (f && f.totp && f.totp[0]);
+        const { data: ch, error: e1 } = await sb.auth.mfa.challenge({ factorId: fac.id }); if (e1) throw e1;
+        const { error: e2 } = await sb.auth.mfa.verify({ factorId: fac.id, challengeId: ch.id, code: toEn($("#mfc").value).trim() }); if (e2) throw e2;
+        done(true);
+      } catch (er) { b.disabled = false; $("#mfm").innerHTML = `<div class="msg err">الرمز غير صحيح أو انتهت صلاحيته. جرّب الرمز الحالي من التطبيق.</div>`; }
+    };
+  }
+  async function pageSecurity() {
+    document.title = "الأمان — نظام عمليات الموارد البشرية";
+    const main = shell("#/security", `<div class="card" style="max-width:640px"><h2>التحقق بخطوتين</h2><div id="scM"></div><div id="scB"><div class="empty">جاري التحميل…</div></div></div>`);
+    const draw = async () => {
+      const fs0 = await mfaFactors(), box = $("#scB"); if (!box) return;
+      if (fs0 === null) { box.innerHTML = `<div class="msg err">خدمة التحقق بخطوتين غير متاحة حاليًا. اتأكد إنها مفعّلة في إعدادات Supabase (Authentication ← Multi-Factor).</div>`; return; }
+      const fs = fs0;
+      state.mfaEnrolled = fs.length > 0;
+      const need = mfaNeeded() && !fs.length;
+      $("#scM").innerHTML = need ? `<div class="msg err">لازم تفعّل التحقق بخطوتين عشان تكمل استخدام النظام (إلزامي لدورك).</div>` : "";
+      box.innerHTML = fs.length ? `<div class="msg ok">التحقق بخطوتين مفعّل على حسابك ✓</div><p class="hint">كل مرة تدخل بتكتب الرمز من تطبيق المصادقة. لو غيّرت الموبايل: فعّل من جديد بعد ما تلغي القديم.</p>
+          <button class="btn light" id="scOff">إلغاء التحقق بخطوتين</button>`
+        : `<p>التحقق بخطوتين بيحمي حسابك حتى لو حد عرف كلمة المرور. محتاج تطبيق مصادقة على موبايلك (Google Authenticator أو Microsoft Authenticator).</p><button class="btn gold" id="scOn">تفعيل التحقق بخطوتين</button><div id="scE"></div>`;
+      const off = $("#scOff"); if (off) off.onclick = async () => { if (!confirm("إلغاء التحقق بخطوتين؟")) return; const e0 = await sb.auth.mfa.unenroll({ factorId: fs[0].id }); if (e0.error) { $("#scM").innerHTML = `<div class="msg err">${esc(e0.error.message)}</div>`; return; } draw(); };
+      const on = $("#scOn"); if (on) on.onclick = async () => {
+        on.disabled = true;
+        const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "موبايل " + new Date().toISOString().slice(0, 10) });
+        if (error) { on.disabled = false; $("#scM").innerHTML = `<div class="msg err">تعذّر التفعيل: ${esc(error.message)}. اتأكد إن «Multi-Factor» مفعّل في إعدادات Supabase (Authentication).</div>`; return; }
+        $("#scE").innerHTML = `<ol><li>افتح تطبيق المصادقة واختار «إضافة حساب» ثم امسح الرمز:<div style="margin:8px 0"><img src="${esc(data.totp.qr_code)}" alt="QR" style="width:200px;height:200px;background:#fff"></div>
+          أو اكتب المفتاح يدويًا: <bdi dir="ltr"><b>${esc(data.totp.secret)}</b></bdi></li><li>اكتب الرمز اللي ظهر في التطبيق:
+          <form id="scV" class="filters" style="grid-template-columns:1fr auto"><label><input id="scC" class="ltr" inputmode="numeric" maxlength="6" required></label><button class="btn">تأكيد</button></form></li></ol>`;
+        $("#scV").onsubmit = async (e) => { e.preventDefault();
+          const r = await sb.auth.mfa.challengeAndVerify({ factorId: data.id, code: toEn($("#scC").value).trim() });
+          if (r.error) { $("#scM").innerHTML = `<div class="msg err">الرمز غير صحيح. جرّب تاني.</div>`; return; }
+          $("#scM").innerHTML = `<div class="msg ok">تم تفعيل التحقق بخطوتين ✓</div>`; state.mfaEnrolled = true; draw(); };
+      };
+    };
+    draw();
+  }
+  async function pageAdminSecurity() {
+    if (!isAdmin()) { location.hash = "#/home"; return; }
+    document.title = "الأمان — إدارة النظام";
+    const main = shell("#/admin", `${adminTabs("security")}<div class="card"><h2>التحقق بخطوتين</h2>
+      <p class="hint">الإلزام بيتفعّل بعد ما تفعّل التحقق على حسابك أنت الأول وتجرّبه، عشان ما يتقفلش عليك الدخول. دالة التحقق نفسها بتشتغل من إعدادات Supabase (Authentication ← Multi-Factor ← TOTP). الإلزام هنا بيتحكم في واجهة النظام.</p>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="msOn" style="width:auto" ${SETTINGS["mfa.enforce"] === "on" ? "checked" : ""}> <b>إلزام التحقق بخطوتين للأدوار المختارة</b></label>
+      <div style="margin:8px 0">${[["admin", "مدير النظام"], ["admin_hr", "مدير نظام الموارد البشرية"], ["admin_fac", "مدير نظام هيئة التدريس"], ["admin_docs", "مدير نظام وثائق الخدمة"], ["*", "كل المستخدمين"]].map(([k, l]) =>
+        `<label style="display:inline-flex;gap:4px;margin:0 0 0 14px;font-weight:400"><input type="checkbox" name="msr" value="${k}" style="width:auto" ${mfaRoles().includes(k) ? "checked" : ""}>${l}</label>`).join("")}</div>
+      <button class="btn" id="msSave">حفظ</button> <span id="msMsg"></span></div>
+      <div class="card"><h2>كلمات المرور</h2><p class="hint">«فرض التغيير» يخلي المستخدم ما يقدرش يكمل قبل ما يغيّر كلمة المرور. الحسابات الجديدة وإعادة التعيين بيتفرض عليها التغيير تلقائيًا.</p>
+      <button class="btn light" id="fpAll">فرض تغيير كلمة المرور على كل المستخدمين (ما عدا حسابي)</button> <span id="fpMsg"></span></div>
+      <div class="card"><h2>حالة المستخدمين</h2><div id="msL"><div class="empty">جاري التحميل…</div></div></div>`);
+    $("#msSave").onclick = async () => { const rs = [...main.querySelectorAll('input[name="msr"]:checked')].map((x) => x.value), on = $("#msOn").checked;
+      if (on && !state.mfaEnrolled && !((await mfaFactors()) || []).length) return alertBox("فعّل التحقق بخطوتين على حسابك الأول من «التحقق بخطوتين» في أعلى الصفحة، وبعدين فعّل الإلزام.");
+      await setCfg("mfa.roles", rs.join(",")); await setCfg("mfa.enforce", on ? "on" : "off"); $("#msMsg").innerHTML = `<span class="badge ok">تم الحفظ</span>`; };
+    $("#fpAll").onclick = async () => { if (!confirm("فرض تغيير كلمة المرور على كل المستخدمين؟")) return; const r = await sb.rpc("admin_force_pw", { p_nid: null }); $("#fpMsg").innerHTML = r.error ? `<span class="msg err">${esc(r.error.message)}</span>` : `<span class="badge ok">اتفرض على ${r.data} مستخدم</span>`; };
+    const [u, m] = await Promise.all([sb.from("profiles").select("id,national_id,display_name,roles,active,must_change_pw").order("display_name"), sb.rpc("mfa_status")]);
+    if (!document.body.contains(main)) return;
+    if (u.error) { $("#msL").innerHTML = `<div class="msg err">${/column|schema cache/i.test(u.error.message) ? "محتاج تشغيل ملف 107_security_qr.sql." : esc(u.error.message)}</div>`; return; }
+    const enr = new Map(((m && m.data) || []).map((x) => [x.user_id, x.enrolled]));
+    $("#msL").innerHTML = `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>الأدوار</th><th>التحقق بخطوتين</th><th>كلمة المرور</th><th></th></tr></thead><tbody>
+      ${(u.data || []).map((x) => `<tr><td>${esc(x.display_name)}<div class="hint">${esc(x.national_id)}</div></td><td>${roleBadges(x.roles)}</td><td>${enr.get(x.id) ? '<span class="badge ok">مفعّل</span>' : '<span class="badge">غير مفعّل</span>'}</td>
+        <td>${x.must_change_pw ? '<span class="badge bad">لازم يغيّرها</span>' : '<span class="badge ok">تمام</span>'}</td>
+        <td class="no-print" style="white-space:nowrap">${enr.get(x.id) ? `<button class="btn light sm" data-rm="${esc(x.national_id)}">إعادة ضبط التحقق</button> ` : ""}<button class="btn light sm" data-fp="${esc(x.national_id)}">فرض تغيير كلمة المرور</button></td></tr>`).join("")}</tbody></table></div>`;
+    $("#msL").querySelectorAll("[data-rm]").forEach((b) => { b.onclick = async () => { if (!confirm("إعادة ضبط التحقق بخطوتين لهذا المستخدم؟ هيفعّله من جديد عند اللزوم.")) return; const r = await sb.rpc("admin_reset_mfa", { p_nid: b.dataset.rm }); if (r.error) return alertBox(r.error.message); route(); }; });
+    $("#msL").querySelectorAll("[data-fp]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("admin_force_pw", { p_nid: b.dataset.fp }); if (r.error) return alertBox(r.error.message); route(); }; });
+  }
+
+  // ---------------- تقرير «مين يقدر يشوف إيه»
+  function screensOf(roles) {
+    const keep = state.profile; state.profile = Object.assign({}, keep, { roles });
+    try {
+      const out = MENU.filter((m) => m.href !== "#/home" && m.href !== "#/inbox" && m.href !== "#/msgs" && m.show() && (!entityOnly() || ENTITY_MENU.includes(m.href)) && (!facOnly() || FAC_MENU.includes(m.href)))
+        .map((m) => m.label.replace(/^\+ /, "")).filter((l) => !/^(الرئيسية)$/.test(l));
+      if (facAny()) FAC_TABS.filter(([t, , href]) => !href && facTabOk(t)).forEach(([, l]) => out.push("تدريس ← " + l));
+      return [...new Set(out)];
+    } finally { state.profile = keep; }
+  }
+  async function pageAdminAccess(params) {
+    if (!isAdmin()) { location.hash = "#/home"; return; }
+    document.title = "من يشوف إيه — إدارة النظام";
+    const main = shell("#/admin", `${adminTabs("access")}<div class="card"><h2>تقرير الصلاحيات: مين يقدر يشوف إيه</h2><p class="hint">بيتحسب من أدوار كل حساب بنفس قواعد القوائم في النظام. راجعه كل شهر وأوقف أي حساب مش محتاج.</p><div id="acB"><div class="empty">جاري التحميل…</div></div></div>`);
+    const { data, error } = await sb.from("profiles").select("national_id,display_name,roles,active").order("display_name");
+    if (!document.body.contains(main)) return;
+    if (error) { $("#acB").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    const view = params.get("v") || "user", U = (data || []).map((u) => ({ u, scr: screensOf(u.roles) })), act = U.filter((x) => x.u.active);
+    const admins = act.filter((x) => x.u.roles.includes("admin")), noScr = act.filter((x) => !x.scr.length);
+    const byScr = new Map(); act.forEach(({ u, scr }) => scr.forEach((s) => (byScr.get(s) || byScr.set(s, []).get(s)).push(u.display_name)));
+    const rows = view === "user" ? U.map(({ u, scr }) => [u.display_name, u.national_id, u.roles.filter((r) => !u.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، "), u.active ? "نشط" : "موقوف", scr.join("، ")])
+      : [...byScr.entries()].sort((a, b) => a[0].localeCompare(b[0], "ar")).map(([s, n]) => [s, n.length, n.join("، ")]);
+    const H = view === "user" ? ["الاسم", "الرقم القومي", "الأدوار", "الحالة", "الشاشات المتاحة"] : ["الشاشة", "عدد المستخدمين", "المستخدمون"];
+    $("#acB").innerHTML = `<div class="stats"><div class="stat"><b>${fmt(act.length)}</b><span>حسابات نشطة</span></div><div class="stat"><b>${fmt(admins.length)}</b><span>مديرو نظام (صلاحية كاملة)</span></div>
+        <div class="stat"><b>${fmt(U.length - act.length)}</b><span>حسابات موقوفة</span></div><div class="stat"><b>${fmt(noScr.length)}</b><span>نشطين بدون شاشات</span></div></div>
+      ${noScr.length ? `<div class="msg" style="background:#fff7e6;border:1px solid #f0c36d;color:#7a4b00">⚠ حسابات نشطة مالهاش أي شاشة: ${noScr.map((x) => esc(x.u.display_name)).join("، ")}</div>` : ""}
+      <div class="no-print" style="margin:8px 0"><a class="btn ${view === "user" ? "" : "light"}" href="#/admin/access?v=user">حسب المستخدم</a> <a class="btn ${view === "scr" ? "" : "light"}" href="#/admin/access?v=scr">حسب الشاشة</a>
+        <button class="btn light" id="acX">Excel</button> <button class="btn light" id="acP">PDF / طباعة</button></div>
+      <div class="table-wrap"><table><thead><tr>${H.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v, i) => `<td ${i === 4 && view === "user" ? 'style="font-size:12.5px"' : ""}>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    $("#acX").onclick = () => downloadCsv("تقرير الصلاحيات", H, rows);
+    $("#acP").onclick = () => { const w = openDoc("تقرير الصلاحيات"); fillDoc(w, "تقرير الصلاحيات", [reportPage({ key: "admin", title: "تقرير الصلاحيات: مين يقدر يشوف إيه", sub: `حتى ${dm(today())}`, cols: H, rows })], { landscape: true }); };
+  }
+
+  // ---------------- ملخص إدارتك على الصفحة الرئيسية (تنبيهات تخص كل مدير بس)
+  async function homeDept(main) {
+    const items = [];
+    const push = (label, n, href, color) => { if (n > 0) items.push([label, n, href, color]); };
+    const t = today(), in30 = iso(addD(D(t), 30)), in90 = iso(addD(D(t), 90));
+    if (facAny()) {
+      try {
+        const F = await facLoad(), act = (id) => F.byId.get(id) && facActive(F.byId.get(id));
+        if (facTabOk("leaves")) push("إجازات / إعارات / ندب هيئة التدريس بتخلص خلال 30 يوم", F.leaves.filter((l) => act(l.person_id) && l.end_date && l.end_date >= t && l.end_date <= in30).length, "#/fac?t=leaves", "#b54708");
+        if (facTabOk("term")) push("أعضاء هيئة تدريس يبلغوا سن المعاش خلال 90 يوم", F.people.filter((p) => facActive(p) && p.rank_kind === "عادي" && p.pension_date && p.pension_date >= t && p.pension_date <= in90).length, "#/fac?t=term", "#b54708");
+        if (facTabOk("req")) { const r = await fetchAll("fac_requests", "*", null).catch(() => []);
+          push("طلبات إلكترونية (تدريس) متأخرة عن مدتها", r.filter(frLate).length, "#/fac?t=req&s=late", "#b42318");
+          push("طلبات إلكترونية (تدريس) مستنية موافقة", r.filter((x) => x.status === "approval").length, "#/fac?t=req", "#175cd3"); }
+        if (facTabOk("dq")) push("أعضاء هيئة تدريس من غير كلية محددة", F.people.filter((p) => facActive(p) && !p.college).length, "#/fac?t=dq", "#475467");
+      } catch (e) { /* الجداول ممكن لسه ما اتعملتش */ }
+    }
+    if (has("service_docs")) { try { const { count } = await sb.from("service_docs_log").select("id", { count: "exact", head: true }).gte("created_at", t); push("مستندات خدمة اتطبعت النهارده", count || 0, "#/docs", "#475467"); } catch (e) { /* */ } }
+    if (!document.body.contains(main) || !items.length) return;
+    let el = $("#homeDept"); if (!el || !main.contains(el)) { el = document.createElement("div"); main.prepend(el); }
+    el.innerHTML = `<div class="card"><h3 style="margin-top:0">ملخص إدارتك</h3><div class="todo-list">${items.map(([l, n, h, c]) => `<a href="${h}" class="todo-it" style="border-inline-start:5px solid ${c}"><b>${n.toLocaleString("ar-EG")}</b><span>${l}</span></a>`).join("")}</div></div>`;
+  }
+
+  // ---------------- تثبيت التطبيق على الموبايل (PWA)
+  let installEv = null;
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEv = e; const b = document.getElementById("pwaI"); if (b) b.style.display = ""; });
+  function pwaButton() {
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone, standalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+    if (standalone) return "";
+    return `<a class="nav" href="#" id="pwaI" style="${installEv || ios ? "" : "display:none"}" onclick="event.preventDefault();window.__pwaInstall&&window.__pwaInstall()">📲 تثبيت التطبيق</a>`;
+  }
+  window.__pwaInstall = async () => {
+    if (installEv) { installEv.prompt(); await installEv.userChoice.catch(() => {}); installEv = null; const b = document.getElementById("pwaI"); if (b) b.style.display = "none"; return; }
+    alertBox("على iPhone: اضغط زر المشاركة في Safari ثم «إضافة إلى الشاشة الرئيسية».");
+  };
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !window.__HARNESS) navigator.serviceWorker.register("sw.js").catch(() => {});
+
   async function route() {
+    if (/^#\/verify\//.test(location.hash)) return pageVerify();
     if (!state.profile) return;
     resetIdle();
     const h = location.hash || "#/home";
     const [path, qs] = h.split("?");
     const params = new URLSearchParams(qs || "");
     window.scrollTo(0, 0);
-    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password", "#/inbox", "#/sadir", "#/facadd"].includes(path) || /^#\/(msg|topic)\/\d+$/.test(path))) { location.hash = "#/fac"; return; }
-    if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
+    // حسابات لازم تغيّر كلمة المرور، أو دور إلزامي له التحقق بخطوتين ومش مفعّله
+    if (state.profile.must_change_pw && path !== "#/password") { location.hash = "#/password"; return; }
+    if (mfaNeeded() && state.mfaEnrolled === false && !["#/security", "#/password"].includes(path)) { location.hash = "#/security"; return; }
+    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password", "#/inbox", "#/sadir", "#/facadd", "#/security", "#/bin"].includes(path) || /^#\/(msg|topic)\/\d+$/.test(path))) { location.hash = "#/fac"; return; }
+    if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/security", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
     if (path === "#/home" || path === "#" || path === "") return pageHome();
     if (path === "#/employees") return pageEmployees(params);
     if (path === "#/dash") return pageDash();
@@ -6109,6 +6482,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/admin/audit") return pageAdminAudit(params);
     if (path === "#/admin/logins") return pageLogins();
     if (path === "#/admin/titles") return pageJobTitles(params);
+    if (path === "#/admin/access") return pageAdminAccess(params);
+    if (path === "#/admin/security") return pageAdminSecurity();
+    if (path === "#/admin/stamps") return pageAdminStamps(params);
+    if (path === "#/bin") return pageBin(params);
+    if (path === "#/security") return pageSecurity();
     if (path === "#/req") return pageReq(params);
     if (path === "#/req/new") return pageReqNew(params);
     const rqm = path.match(/^#\/req\/(\d+)$/);
@@ -6135,13 +6513,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (ROLE_SCREENS[rk]) return pageRole(rk, params);
     return pageSoon(path);
   }
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => {
+    if (!state.profile && !/^#\/verify\//.test(location.hash) && state.verifyShown) { state.verifyShown = false; afterLogin(); return; }
+    route();
+  });
 
   sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT" && state.profile) { state.profile = null; renderLogin("انتهت الجلسة. سجّل الدخول مرة أخرى."); } });
 
   // ---------------------------------------------------------------- البداية
   (async () => {
     const { data } = await sb.auth.getSession();
-    if (data.session) await afterLogin(); else renderLogin();
+    if (/^#\/verify\//.test(location.hash)) pageVerify();
+    else if (data.session) await afterLogin(); else renderLogin();
   })();
 })();
