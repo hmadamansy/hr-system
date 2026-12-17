@@ -1851,6 +1851,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (q) qb = qb.or(`subject.ilike.%${q}%,person_name.ilike.%${q}%,reg_no.ilike.%${q}%,party.ilike.%${q}%,person_nid.ilike.%${q}%`);
     return qb.eq("archived", false);
   }
+  // حذف موضوع بالكامل (إجراءاته ومرفقاته وملفاته) — لصاحب صلاحية الصادر والوارد أو مدير النظام. التدقيق بيسجّل اللي اتحذف.
+  async function deleteTopic(t) {
+    if (!(isAdmin() || has("correspondence"))) return false;
+    const label = `${t.direction} رقم ${t.reg_no || "—"} (${t.subject || ""})`;
+    if (!confirm(`حذف نهائي للموضوع:\n${label}\n\nهيتمسح معاه كل الإجراءات والمرفقات ومبيرجعش. تكمل؟`)) return false;
+    const { data, error } = await sb.rpc("delete_topic", { tid: t.id });
+    if (error) { alertBox(/delete_topic|function|schema cache/i.test(error.message || "") ? "محتاج تشغيل ملف 101_delete_topics.sql في Supabase الأول." : "تعذّر الحذف: " + error.message); return false; }
+    const paths = (data || []).filter(Boolean);
+    if (paths.length) { try { await sb.storage.from("topics").remove(paths); } catch (e) { /* الملفات اليتيمة مش مشكلة في السجل */ } }
+    return true;
+  }
   const topicRow = (r) => [r.direction, r.reg_no || "", dm(r.reg_date), r.person_name || "", r.subject, r.party || "", (S_STAT[r.status] || [r.status])[0], r.current_target || "", staffName(r.assigned_to)];
   const TOPIC_HEADS = ["النوع", "رقم الوارد/الصادر", "التاريخ", "صاحب الشأن", "الموضوع", "الجهة", "الحالة", "عند", "الموظف المختص"];
 
@@ -1882,14 +1893,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const sl = $("#sl"); if (!sl) return;
     if (error) { sl.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
     if (!data.length) { sl.innerHTML = `<div class="empty">لا توجد موضوعات.</div>`; return; }
+    sl.addEventListener("click", async (ev) => { const b = ev.target.closest("[data-del]"); if (!b) return; const r = data.find((x) => String(x.id) === b.dataset.del); if (!r) return; b.disabled = true; if (await deleteTopic(r)) route(); else b.disabled = false; });
     const link = (p) => { const u = new URLSearchParams(params); u.set("p", p); return "#/sadir?" + u; };
-    sl.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الرقم والتاريخ</th><th>صاحب الشأن</th><th>الموضوع</th><th>الحالة</th><th>عند</th><th>آخر إجراء</th></tr></thead><tbody>
+    sl.innerHTML = `<div class="table-wrap"><table><thead><tr><th>الرقم والتاريخ</th><th>صاحب الشأن</th><th>الموضوع</th><th>الحالة</th><th>عند</th><th>آخر إجراء</th>${canSadir() ? '<th class="no-print"></th>' : ""}</tr></thead><tbody>
       ${data.map((r) => { const late = S_OPEN.includes(r.status) && daysSince(r.last_action_at) >= LATE; return `<tr style="${late ? "background:#fff4f2" : ""}">
         <td><a href="#/topic/${r.id}"><b>${esc(r.direction)} ${esc(r.reg_no || "")}</b></a><div class="hint">${dmy(r.reg_date)}</div></td>
         <td>${r.employee_id ? `<a href="#/employee/${r.employee_id}">${esc(r.person_name || "")}</a>` : esc(r.person_name || "")}<div class="hint">${esc(r.person_unit || "")}</div></td>
         <td><a href="#/topic/${r.id}">${esc(r.subject)}</a>${r.priority !== "عادي" ? ` <span class="badge bad">${r.priority}</span>` : ""}<div class="hint">${esc(r.party || "")} — ${esc(r.category)}</div></td>
         <td>${stBadge(r.status)}</td><td>${esc(r.current_target || "")}${r.assigned_to ? `<div class="hint">👤 ${esc(staffName(r.assigned_to))}</div>` : ""}</td>
-        <td>${late ? `<b style="color:#b42318">من ${daysSince(r.last_action_at)} يوم</b>` : `من ${daysSince(r.last_action_at)} يوم`}</td></tr>`; }).join("")}</tbody></table></div>
+        <td>${late ? `<b style="color:#b42318">من ${daysSince(r.last_action_at)} يوم</b>` : `من ${daysSince(r.last_action_at)} يوم`}</td>${canSadir() ? `<td class="no-print"><button class="btn light" data-del="${r.id}" title="حذف الموضوع" style="color:#b42318;padding:2px 8px">🗑</button></td>` : ""}</tr>`; }).join("")}</tbody></table></div>
       <div class="pager"><span class="hint">${count.toLocaleString("ar-EG")} موضوع</span><span>${pg > 0 ? `<a class="btn light" href="${link(pg - 1)}">السابق</a>` : ""} ${(pg + 1) * PER < count ? `<a class="btn light" href="${link(pg + 1)}">التالي</a>` : ""}</span></div>`;
   }
 
@@ -1941,8 +1953,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       rec.employee_id = empId;
       if (!rec.reg_no && !t) {
         const yr = (rec.reg_date || today()).slice(0, 4);
-        const { count } = await sb.from("topics").select("id", { count: "exact", head: true }).eq("direction", rec.direction).gte("reg_date", `${yr}-01-01`).lte("reg_date", `${yr}-12-31`);
-        rec.reg_no = String((count || 0) + 1);
+        const { data: nums } = await sb.from("topics").select("reg_no").eq("direction", rec.direction).gte("reg_date", `${yr}-01-01`).lte("reg_date", `${yr}-12-31`).limit(20000);
+        rec.reg_no = String(Math.max(0, ...(nums || []).map((x) => (/^\d+$/.test(String(x.reg_no || "").trim()) ? +x.reg_no : 0))) + 1);
       }
       msg.innerHTML = `<div class="msg">جاري الحفظ…</div>`;
       if (t) {
@@ -1978,7 +1990,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     main.innerHTML = `<div class="card">
       <div class="emp-head"><div><h2 style="margin:0">${esc(t.direction)} رقم ${esc(t.reg_no || "—")} بتاريخ ${dmy(t.reg_date)}</h2><div style="margin-top:6px">${stBadge(t.status)} ${t.priority !== "عادي" ? `<span class="badge bad">${t.priority}</span>` : ""}
         ${late ? `<span class="badge bad">متأخر: ${daysSince(t.last_action_at)} يوم بدون إجراء</span>` : ""}</div></div>
-        <span class="no-print">${office ? `<button class="btn light" id="tEdit">تعديل البيانات</button> ` : ""}<a class="btn light" href="${office || can("correspondence") ? "#/sadir" : "#/inbox"}">رجوع</a></span></div>
+        <span class="no-print">${office ? `<button class="btn light" id="tEdit">تعديل البيانات</button> <button class="btn light" id="tDel" style="color:#b42318;border-color:#b42318">🗑 حذف الموضوع</button> ` : ""}<a class="btn light" href="${office || can("correspondence") ? "#/sadir" : "#/inbox"}">رجوع</a></span></div>
       <div id="tEditBox"></div>
       <div class="table-wrap"><table><tbody>
         <tr><th>الموضوع</th><td colspan="3"><b>${esc(t.subject)}</b></td></tr>
@@ -2003,6 +2015,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${office || mine ? `<form id="ff" class="no-print" style="margin-top:10px"><input type="file" name="files" multiple accept="application/pdf,image/*"> <button class="btn light">رفع</button></form>` : ""}</div>`;
     main.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", async () => { const u = await signedUrl(b.dataset.p); if (u) window.open(u, "_blank"); else alertBox("تعذّر فتح الملف."); }));
     const te = $("#tEdit"); if (te) te.onclick = () => topicForm($("#tEditBox"), t);
+    const td = $("#tDel"); if (td) td.onclick = async () => { td.disabled = true; if (await deleteTopic(t)) location.hash = "#/sadir"; else td.disabled = false; };
     const af = $("#af");
     if (af) {
       const sync = () => {
