@@ -198,7 +198,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.filter((r) => !p.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
         <a class="nav" href="#/security">الأمان</a>${pwaButton()}
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 47</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 49</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -237,15 +237,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <div>${p.roles.map((r) => `<span class="badge">${ROLE_LABEL[r] || r}</span>`).join("")}</div>
         <form id="quickSearch"><input id="qs" placeholder="ابحث عن موظف بالاسم أو الرقم القومي أو الكود…"><button class="btn gold">بحث</button></form>
       </div>
+      <div id="homeVid"></div>
       <div id="homeAlert"></div>
       <div id="homeDept"></div>
-      <details class="card no-print" id="tourBox" style="padding:10px 16px"><summary style="cursor:pointer;font-weight:bold;color:var(--navy)">🎬 فيديو شرح النظام (اضغط للعرض)</summary>
-        <video controls preload="none" style="width:100%;max-width:960px;margin-top:10px;border-radius:10px" src="tour.mp4?v=1" onerror="document.getElementById('tourBox').style.display='none'"></video></details>
       <div class="stats" id="stats"><div class="stat"><span>جاري حساب الإحصائيات…</span></div></div>
       <div class="card" id="todo" style="display:none"><h3 style="margin-top:0">محتاج إجراء</h3><div class="todo-list" id="todoL"></div></div>
       <div class="tiles" id="tiles"></div>`);
     $("#quickSearch").addEventListener("submit", (e) => { e.preventDefault(); location.hash = "#/employees?q=" + encodeURIComponent($("#qs").value.trim()); });
-    homeDept(main).catch(() => {});
+    homeDept(main).catch(() => {}); homeVideo(main);
 
     const t = today();
     const cards = [
@@ -5107,7 +5106,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(box)) return;
     const pid = params.get("p");
     if (tab === "dir" && pid) return facPerson(box, F, +pid);
-    ({ dash: (b, f, p) => { facDash(b, f, p); facDashExtra(b, f); homeDept(b).catch(() => {}); }, dir: facDir, councils: facCouncils, leaves: facLeaves, lb: facLeaveBal, pen: (b, f, p) => facExt("pen", b, f, p), promo: (b, f, p) => facExt("promo", b, f, p), term: (b, f, p) => facExt("term", b, f, p),
+    ({ dash: (b, f, p) => { facDash(b, f, p); facDashExtra(b, f); homeDept(b).catch(() => {}); homeVideo(b); }, dir: facDir, councils: facCouncils, leaves: facLeaves, lb: facLeaveBal, pen: (b, f, p) => facExt("pen", b, f, p), promo: (b, f, p) => facExt("promo", b, f, p), term: (b, f, p) => facExt("term", b, f, p),
       monthly: facMonthly, cards: facCards, scans: facScans, req: facReq, wages: facWages, vac: facVac, hire: facHire, dq: facDq, import: facImport }[tab] || facDash)(box, F, params);
   }
 
@@ -6593,6 +6592,57 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     @media (max-width:900px){.helpv{max-width:100%;flex-basis:100%}} .intro-v{margin-top:14px;border-top:1px dashed #cfd6df;padding-top:10px}`; document.head.appendChild(st); })();
   const loginIntro = () => `<details class="intro-v no-print"><summary style="cursor:pointer;color:var(--navy2);font-weight:600">🎬 تعرّف على النظام (فيديو قصير)</summary>
     <video controls preload="none" playsinline style="width:100%;margin-top:8px;border-radius:8px;background:#0b1b33" src="videos/intro.mp4?v=1" onerror="this.parentNode.style.display='none'"></video></details>`;
+
+  // ---------------- v48: فيديو الشرح على الشاشة الرئيسية (نص الشاشة)، حسب صلاحيات المستخدم
+  const VID_VER = "1";
+  (() => { const st = document.createElement("style"); st.textContent = `
+    .tvrow{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap;margin-top:10px}
+    .tvwrap{flex:1 1 50%;max-width:50%;min-width:300px}
+    .tv{background:#161a22;border-radius:16px;padding:12px 12px 14px;box-shadow:0 8px 20px rgba(0,0,0,.35),inset 0 0 0 2px #2a2f3a}
+    .tvscr{position:relative;border-radius:6px;overflow:hidden;background:#000;aspect-ratio:16/9}
+    .tvscr video{width:100%;height:100%;display:block;background:#000}
+    .tvplay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:linear-gradient(rgba(10,20,40,.25),rgba(10,20,40,.45))}
+    .tvplay span{width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.94);color:#12365a;font-size:38px;display:flex;align-items:center;justify-content:center;padding-inline-start:0;box-shadow:0 4px 14px rgba(0,0,0,.4);transition:transform .15s}
+    .tvplay:hover span{transform:scale(1.08)}
+    .tvstand{width:26%;height:12px;margin:0 auto;background:linear-gradient(#2a2f3a,#161a22);border-radius:0 0 6px 6px}
+    .tvbase{width:44%;height:6px;margin:0 auto;background:#161a22;border-radius:6px}
+    .tvside{flex:1 1 40%;min-width:240px}
+    .tvch{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+    .tvch a{display:block;padding:9px 12px;border-radius:8px;background:#eef2f7;color:var(--navy);font-weight:600;text-decoration:none;border:1px solid #d5dce6}
+    .tvch a.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+    @media (max-width:900px){.tvwrap{max-width:100%;flex-basis:100%}.tvside{flex-basis:100%}}`; document.head.appendChild(st); })();
+  function homeVideo(main) {
+    let L = []; try { L = HELP_VIDEOS.filter((v) => v.show()); } catch (e) { return; }
+    if (!L.length || !main) return;
+    let el = main.querySelector("#homeVid");
+    if (!el) { el = document.createElement("div"); el.id = "homeVid"; main.prepend(el); }
+    let hidden = false; try { hidden = localStorage.getItem("hv_hide") === "1"; } catch (e) { /* مش مهم */ }
+    let cur = L.length > 1 ? L[1] : L[0];
+    const setHide = (h) => { hidden = h; try { h ? localStorage.setItem("hv_hide", "1") : localStorage.removeItem("hv_hide"); } catch (e) { /* مش مهم */ } draw(); };
+    const draw = (autoplay) => {
+      if (hidden) {
+        el.innerHTML = `<div class="card no-print" style="padding:8px 16px"><a href="#" id="hvShow" style="font-weight:600;color:var(--navy2);text-decoration:none">📺 إظهار شاشة الشرح</a></div>`;
+        $("#hvShow").onclick = (e) => { e.preventDefault(); setHide(false); }; return;
+      }
+      el.innerHTML = `<div class="card no-print" id="hvCard"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">📺 شاشة الشرح</h3>
+        <span><a href="#/help" class="btn sm" style="text-decoration:none">كل الشروحات</a> <button class="btn sm" id="hvHide" type="button">إخفاء</button></span></div>
+        <div class="tvrow"><div class="tvwrap"><div class="tv"><div class="tvscr">
+          <video id="hvv" controls preload="metadata" playsinline src="${cur.file}?v=${VID_VER}#t=0.1"></video>
+          <div class="tvplay" id="hvp" title="تشغيل"><span>▶</span></div></div></div><div class="tvstand"></div><div class="tvbase"></div></div>
+        <div class="tvside"><div class="tvch">${L.map((v) => `<a href="#" data-hv="${v.id}" class="${v.id === cur.id ? "on" : ""}">${v.id === cur.id ? "▶ " : ""}${v.title}</a>`).join("")}</div>
+          <p style="margin:6px 0">${cur.desc}</p><p class="hint">اضغط ▶ على الشاشة وهيشتغل على طول. البيانات المعروضة فيه تجريبية.</p></div></div></div>`;
+      const v = $("#hvv"), pl = $("#hvp");
+      pl.onclick = () => { v.play().catch(() => { pl.style.display = "none"; v.controls = true; }); };
+      v.onplay = () => { pl.style.display = "none"; };
+      v.onended = () => { pl.style.display = "flex"; };
+      $("#hvHide").onclick = () => setHide(true);
+      el.querySelectorAll("[data-hv]").forEach((a) => { a.onclick = (e) => { e.preventDefault(); cur = L.find((x) => x.id === a.dataset.hv) || cur; draw(true); }; });
+      if (autoplay) v.play().catch(() => { /* المتصفح ممكن يمنع، والمستخدم يدوس ▶ */ });
+    };
+    // لو ملف الفيديو لسه مش مرفوع، الشاشة ما بتظهرش
+    fetch(cur.file + "?v=" + VID_VER, { method: "HEAD" }).then((r) => { if (r.ok) draw(); else el.remove(); }).catch(() => el.remove());
+  }
+
 
   async function route() {
     if (/^#\/verify\//.test(location.hash)) return pageVerify();
