@@ -107,6 +107,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <button class="btn block" id="loginBtn">دخول</button>
         <p class="hint" style="margin:12px 0 0">نسيت كلمة المرور؟ تواصل مع مدير النظام لإعادة تعيينها.</p>
       </form>
+      ${loginIntro()}
     </div>${FOOTER()}</div>`;
     const nid = $("#nid");
     nid.addEventListener("input", () => { nid.value = toEn(nid.value).replace(/\D/g, "").slice(0, 14); });
@@ -177,6 +178,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/req", label: "الطلبات الإلكترونية", show: () => hrScope() },
     { href: "#/inbox", label: "موضوعاتي", show: () => true },
     { href: "#/msgs", label: "الرسائل", show: () => true },
+    { href: "#/legal", label: "السند القانوني", show: () => hrScope() || hrScr() || canFac() || docsScope() },
+    { href: "#/activity", label: "نشاط المستخدمين", show: () => actAllowed() },
+    { href: "#/help", label: "شرح الاستخدام", show: () => true },
     { href: "#/bin", label: "سلة المحذوفات", show: () => binSources().length > 0 },
     { href: "#/admin", label: "إدارة النظام", show: () => isAdmin() },
   ];
@@ -194,7 +198,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.filter((r) => !p.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
         <a class="nav" href="#/security">الأمان</a>${pwaButton()}
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 46</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 47</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -5508,7 +5512,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
 
-  const FAC_MENU = ["#/fac", "#/acad", "#/msgs", "#/inbox", "#/sadir", "#/facadd", "#/bin"];
+  const FAC_MENU = ["#/fac", "#/acad", "#/msgs", "#/inbox", "#/sadir", "#/facadd", "#/bin", "#/legal", "#/help", "#/activity"];
   async function facDocData(id) {
     const F = await facLoad(), p = F.byId.get(+id); if (!p) return null;
     const L = F.leaves.filter((l) => l.person_id === p.id).sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""));
@@ -6452,6 +6456,144 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   };
   if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !window.__HARNESS) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+  // ================================================================ الإصدار 47: نشاط المستخدمين + السند القانوني + شرح الاستخدام (فيديو)
+  // ---------------- تسجيل دخول الشاشات (للمديرين: «دخل فين»)
+  let LOGSCR_OFF = false;
+  function screenInfo(path, params) {
+    const area = (a) => (a === "hr" && docsScope() && !hrScope() ? "docs" : a);
+    if (["#/home", "#", "", "#/password", "#/security", "#/inbox", "#/msgs", "#/verify"].includes(path) || /^#\/(msg|topic|verify)\//.test(path)) return null;
+    let m;
+    if ((m = path.match(/^#\/employee\/(\d+)(\/edit)?$/))) return { screen: m[2] ? "تعديل ملف موظف" : "ملف موظف", area: area("hr"), table: "employees", id: m[1] };
+    if (path === "#/employee/new") return { screen: "إضافة موظف جديد", area: area("hr") };
+    if (path === "#/fac") { const t = params.get("t") || "", f = FAC_TABS.find((x) => x[0] === t) || FAC_TABS[0]; return { screen: "هيئة التدريس ← " + f[1], area: "fac", table: t === "dir" && params.get("p") ? "fac_people" : null, id: t === "dir" ? params.get("p") : null }; }
+    if (path === "#/facadd") return { screen: "إضافة عضو هيئة تدريس", area: "fac" };
+    if (path === "#/docs") { const t = params.get("t") || "afada", d = (D_TABS.find((x) => x[0] === t) || [t, t])[1], f = params.get("f") === "1";
+      return { screen: "وثائق الخدمة ← " + d, area: "docs", table: params.get("e") ? (f ? "fac_people" : "employees") : null, id: params.get("e") || null }; }
+    if (path.startsWith("#/admin")) { const t = path.split("/")[2]; return { screen: "إدارة النظام" + (t ? " ← " + ({ audit: "سجل التدقيق", logins: "سجل الدخول", titles: "المسميات", access: "مين يشوف إيه", security: "الأمان", stamps: "المستندات الموثّقة" }[t] || t) : " ← الحسابات"), area: "admin" }; }
+    const mi = MENU.find((x) => x.href.split("?")[0] === path);
+    if (mi) return { screen: mi.label.replace(/^\+ /, ""), area: area("hr") };
+    return null;
+  }
+  function logScreen(path, params) {
+    if (LOGSCR_OFF || !state.profile) return;
+    const i = screenInfo(path, params); if (!i) return;
+    sb.rpc("log_screen", { p_screen: i.screen, p_area: i.area, p_table: i.table || null, p_id: i.id ? String(i.id) : null }).then((r) => { if (r && r.error && /function|schema cache|does not exist/i.test(r.error.message)) LOGSCR_OFF = true; }, () => {});
+  }
+
+  // ---------------- نشاط المستخدمين
+  const ACT_TBL = { employees: "ملف موظف", leaves: "إجازة", secondments: "ندب", penalties: "جزاء", promotions: "ترقية", terminations: "إنهاء خدمة", incentives: "حافز / علاوة", posts: "وظيفة قيادية أو إشرافية",
+    post_terms: "مدة وظيفة", leave_balance_forms: "استمارة رصيد إجازات", salary_entries: "بند أجر", payroll_wages: "أجر", decisions: "قرار ممسوح", requests: "طلب إلكتروني", academic_posts: "منصب أكاديمي",
+    topics: "موضوع (صادر/وارد)", fac_people: "عضو هيئة تدريس", fac_leaves: "إجازة / إعارة / ندب (تدريس)", fac_vacancies: "وظيفة شاغرة", fac_leave_balance: "رصيد إجازات (تدريس)", fac_wages: "أجر (تدريس)",
+    fac_penalties: "جزاء (تدريس)", fac_terminations: "إنهاء خدمة (تدريس)", fac_promotions: "ترقية (تدريس)", fac_scans: "قرار ممسوح (تدريس)", fac_requests: "طلب إلكتروني (تدريس)",
+    service_docs_log: "مستند خدمة (طباعة)", profiles: "حساب مستخدم" };
+  const ACT_VERB = { "إضافة": "أضاف", "تعديل": "عدّل", "حذف (أرشفة)": "حذف (أرشفة)", "استرجاع": "استرجع", "حذف نهائي": "حذف نهائيًا" };
+  const ACT_AREA = { hr: "الموارد البشرية", fac: "هيئة التدريس", docs: "وثائق الخدمة", admin: "إدارة النظام" };
+  const actLink = (r) => (r.tbl === "employees" && /^\d+$/.test(r.record_id || "") ? `#/employee/${r.record_id}` : r.tbl === "fac_people" && /^\d+$/.test(r.record_id || "") ? `#/fac?t=dir&p=${r.record_id}` : "");
+  const actTime = (s) => new Date(s).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  const actFields = (c) => String(c || "").split(",").filter(Boolean).map((k) => FIELD_AR[k] || k).join("، ");
+  // جملة مفهومة لكل حركة. الحركات الجماعية (أكتر من 3 في 10 دقايق) بتتجمّع في سطر واحد.
+  function actSentences(rows) {
+    const out = []; let cur = null;
+    const same = (a, b, lastAt) => a.user_id === b.user_id && a.kind === "change" && b.kind === "change" && a.tbl === b.tbl && a.action === b.action && Math.abs(new Date(b.at) - new Date(lastAt)) < 600000;
+    rows.forEach((r) => { if (cur && same(cur.first, r, cur.last)) { cur.items.push(r); cur.last = r.at; } else { cur = { first: r, items: [r], last: r.at }; out.push(cur); } });
+    return out.map((g) => {
+      const r = g.first, n = g.items.length;
+      if (r.kind === "screen") return { r, time: r.at, text: `دخل شاشة «${esc(r.screen)}»${r.subject ? ` — ${esc(r.subject)}` : ""}`, link: actLink(r), n: 1 };
+      const what = ACT_TBL[r.tbl] || r.tbl;
+      if (n > 3) return { r, time: r.at, n, text: `${ACT_VERB[r.action] || r.action} <b>${n.toLocaleString("ar-EG")}</b> سجل من نوع «${esc(what)}» خلال ${Math.max(1, Math.round((new Date(g.last) - new Date(r.at)) / 60000)).toLocaleString("ar-EG")} دقيقة — منهم: ${g.items.slice(0, 3).map((x) => esc(x.subject || "—")).join("، ")}…`, link: "" };
+      return { r, time: r.at, n: 1, link: actLink(r), text: `${ACT_VERB[r.action] || r.action} ${esc(what)}${r.subject ? ` — <b>${esc(r.subject)}</b>` : ""}${r.detail ? ` (${esc(r.detail)})` : ""}${r.action === "تعديل" && r.changed ? ` — الحقول: ${esc(actFields(r.changed))}` : ""}` };
+    });
+  }
+  const actAllowed = () => isAdmin() || hrAdm() || facAdm() || docsAdm();
+  async function pageActivity(params) {
+    if (!actAllowed()) { location.hash = "#/home"; return; }
+    document.title = "نشاط المستخدمين — نظام عمليات الموارد البشرية";
+    const t = today(), d1 = params.get("d") || t, d2 = params.get("d2") || d1, uf = params.get("u") || "", kf = params.get("k") || "", af = params.get("a") || "";
+    const main = shell("#/activity", `<div class="card"><h2>نشاط المستخدمين: مين عمل إيه</h2>
+      <p class="hint">بيظهر لك دخول الشاشات والإضافة والتعديل والحذف بأسماء المستخدمين والموظفين. ${isAdmin() ? "بصفتك مدير النظام بتشوف كل الإدارات." : "بتشوف نشاط إدارتك بس."} السجل بيبدأ من لحظة تشغيل ملف 108.</p>
+      <form id="acf" class="filters" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <label>من<input type="date" name="d" value="${esc(d1)}"></label><label>إلى<input type="date" name="d2" value="${esc(d2)}"></label>
+        <label>النوع<select name="k"><option value="">الكل</option><option value="screen" ${kf === "screen" ? "selected" : ""}>دخول شاشات</option><option value="change" ${kf === "change" ? "selected" : ""}>إضافة / تعديل / حذف</option></select></label>
+        ${isAdmin() ? `<label>الإدارة<select name="a"><option value="">الكل</option>${Object.entries(ACT_AREA).map(([k, v]) => `<option value="${k}" ${af === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>` : ""}
+        <button class="btn" style="align-self:end">عرض</button></form>
+      <div class="no-print" style="margin:8px 0"><a class="btn light" href="#/activity">النهاردة</a> <a class="btn light" href="#/activity?d=${iso(addD(D(t), -1))}">إمبارح</a> <a class="btn light" href="#/activity?d=${iso(addD(D(t), -6))}&d2=${t}">آخر 7 أيام</a>
+        <button class="btn light" id="acX">Excel</button> <button class="btn light" id="acP">PDF / طباعة</button></div><div id="acB"><div class="empty">جاري التحميل…</div></div></div>`);
+    $("#acf").onsubmit = (e) => { e.preventDefault(); const f = e.target, q = new URLSearchParams(); ["d", "d2", "k", "a"].forEach((k) => { if (f[k] && f[k].value) q.set(k, f[k].value); }); if (uf) q.set("u", uf); location.hash = "#/activity?" + q; };
+    const from = new Date(d1 + "T00:00:00").toISOString(), to = new Date(iso(addD(D(d2), 1)) + "T00:00:00").toISOString();
+    let rows;
+    try { rows = await fetchAll("activity_log", "*", (q) => { q = q.gte("at", from).lt("at", to); if (kf) q = q.eq("kind", kf); if (af) q = q.eq("area", af); return q.order("id"); }); }
+    catch (e) { if (document.body.contains(main)) $("#acB").innerHTML = `<div class="msg err">${/relation|schema cache|does not exist/i.test(e.message || "") ? "محتاج تشغيل ملف 108_activity.sql." : esc(e.message || e)}</div>`; return; }
+    if (!document.body.contains(main)) return;
+    rows.sort((a, b) => new Date(a.at) - new Date(b.at));
+    const users = new Map(); rows.forEach((r) => { const u = users.get(r.user_name) || users.set(r.user_name, { n: r.user_name, s: 0, c: 0, last: r.at }).get(r.user_name); if (r.kind === "screen") u.s++; else u.c++; u.last = r.at; });
+    const shown = uf ? rows.filter((r) => r.user_name === uf) : rows, S = actSentences(shown).reverse();
+    const lnk = (u) => "#/activity?" + new URLSearchParams(Object.assign({}, d1 !== t ? { d: d1 } : {}, d2 !== d1 ? { d2 } : {}, kf ? { k: kf } : {}, af ? { a: af } : {}, u ? { u } : {}));
+    $("#acB").innerHTML = !rows.length ? `<div class="empty">مفيش نشاط مسجّل في الفترة دي.</div>` : `
+      <h3 style="margin:10px 0 6px">ملخص المستخدمين ${uf ? `<a class="btn light" href="${lnk("")}">عرض الكل</a>` : ""}</h3>
+      <div class="table-wrap"><table><thead><tr><th>المستخدم</th><th>دخل شاشات</th><th>تعديلات</th><th>آخر نشاط</th><th class="no-print"></th></tr></thead><tbody>
+      ${[...users.values()].sort((a, b) => b.c + b.s - a.c - a.s).map((u) => `<tr><td><b>${esc(u.n)}</b></td><td class="num">${u.s.toLocaleString("ar-EG")}</td><td class="num">${u.c.toLocaleString("ar-EG")}</td><td class="num">${new Date(u.last).toLocaleString("ar-EG")}</td><td class="no-print"><a class="btn light" href="${lnk(u.n)}">تفاصيله</a></td></tr>`).join("")}</tbody></table></div>
+      <h3 style="margin:16px 0 6px">التفاصيل ${uf ? `— ${esc(uf)}` : ""} <span class="hint">(من الأحدث للأقدم)</span></h3>
+      <div class="table-wrap"><table><thead><tr><th>الوقت</th><th>المستخدم</th><th>الإدارة</th><th>اللي عمله</th></tr></thead><tbody>
+      ${S.slice(0, 1500).map((s) => `<tr><td class="num" style="white-space:nowrap">${d1 !== d2 ? new Date(s.time).toLocaleDateString("ar-EG") + " " : ""}${actTime(s.time)}</td><td>${esc(s.r.user_name)}</td><td>${ACT_AREA[s.r.area] || ""}</td><td>${s.text}${s.link ? ` <a href="${s.link}" class="no-print">فتح</a>` : ""}</td></tr>`).join("")}</tbody></table></div>${S.length > 1500 ? `<p class="hint">معروض أحدث 1500 بس. ضيّق الفترة أو اختار مستخدم.</p>` : ""}`;
+    const flat = () => S.map((s) => [new Date(s.time).toLocaleString("ar-EG"), s.r.user_name, ACT_AREA[s.r.area] || "", s.text.replace(/<[^>]+>/g, "")]);
+    $("#acX").onclick = () => downloadCsv("نشاط المستخدمين " + d1, ["الوقت", "المستخدم", "الإدارة", "اللي عمله"], flat());
+    $("#acP").onclick = () => { const w = openDoc("نشاط المستخدمين"); fillDoc(w, "نشاط المستخدمين", [reportPage({ key: "admin", title: "نشاط المستخدمين", sub: d1 === d2 ? dm(d1) : `من ${dm(d1)} إلى ${dm(d2)}`, cols: ["الوقت", "المستخدم", "الإدارة", "اللي عمله"], rows: flat() })], { landscape: true }); };
+  }
+
+  // ---------------- السند القانوني: بحث في مواقع القوانين (من غير ذكاء اصطناعي ومن غير ما نبعت أي بيانات)
+  const LEGAL_LAWS = [
+    ["قانون الخدمة المدنية 81 لسنة 2016", "https://manshurat.org/node/13128"],
+    ["اللائحة التنفيذية لقانون الخدمة المدنية (1216 لسنة 2017)", "https://manshurat.org/node/20910"],
+    ["قانون تنظيم الجامعات 49 لسنة 1972", "https://manshurat.org/node/68812"],
+    ["اللائحة التنفيذية لقانون تنظيم الجامعات (809 لسنة 1975)", "https://manshurat.org/node/13018"],
+  ];
+  function pageLegal(params) {
+    document.title = "السند القانوني — نظام عمليات الموارد البشرية";
+    const q0 = params.get("q") || "";
+    shell("#/legal", `<div class="card" style="max-width:820px"><h2>⚖ السند القانوني</h2>
+      <p class="hint">اكتب الموضوع أو رقم المادة، والنظام يفتح لك نتايج البحث في مواقع القوانين. <b>ما تكتبش اسم موظف ولا رقم قومي</b>: البحث بيتم على موقع خارجي. السند بيتراجع مع الشؤون القانونية قبل الاعتماد.</p>
+      <form id="lgf" class="filters" style="grid-template-columns:1fr"><label>اكتب سؤالك أو موضوعك<input id="lgq" value="${esc(q0)}" placeholder="مثال: مدة الإجازة بدون مرتب لرعاية الطفل المادة"></label></form>
+      <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+        <button class="btn gold" data-s="m">بحث في منشورات قانونية (القوانين واللوائح والفتاوى)</button>
+        <button class="btn" data-s="u">بحث بمادة قانون تنظيم الجامعات</button>
+        <button class="btn" data-s="c">بحث بمادة قانون الخدمة المدنية</button>
+        <button class="btn light" data-s="g">بحث عام على الإنترنت</button></div>
+      <h3 style="margin:16px 0 6px">القوانين الأساسية (نصوص كاملة)</h3>
+      <ul>${LEGAL_LAWS.map(([n, u]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a></li>`).join("")}</ul>
+      <p class="hint">المصدر: موقع «منشورات قانونية». النص المنشور قد لا يكون آخر تعديل، فراجع الجريدة الرسمية أو الشؤون القانونية.</p></div>`);
+    const go = (kind) => {
+      const q = $("#lgq").value.trim(); if (!q) return alertBox("اكتب الموضوع الأول.");
+      const g = (s) => "https://www.google.com/search?q=" + encodeURIComponent(s);
+      const u = { m: g(`site:manshurat.org ${q}`), u: g(`site:manshurat.org "قانون تنظيم الجامعات" ${q}`), c: g(`site:manshurat.org "قانون الخدمة المدنية" ${q}`), g: g(`${q} نص قانوني مصر`) }[kind];
+      window.open(u, "_blank", "noopener");
+    };
+    $("#lgf").onsubmit = (e) => { e.preventDefault(); go("m"); };
+    document.querySelectorAll("[data-s]").forEach((b) => { b.onclick = () => go(b.dataset.s); });
+  }
+
+  // ---------------- شرح الاستخدام: فيديوهات قصيرة (نص الشاشة + الصوت)، الملفات في مجلد videos على GitHub
+  const HELP_VIDEOS = [
+    { id: "intro", title: "نظرة عامة على النظام", file: "videos/intro.mp4", show: () => true, desc: "ملخص قصير عن النظام وإزاي تدخل وتتنقل بين الشاشات." },
+    { id: "hr", title: "نظام الموارد البشرية", file: "videos/hr.mp4", show: () => hrScope() || hrScr(), desc: "العاملين والإجازات والندب والجزاءات والترقيات وإنهاء الخدمة والصادر والوارد." },
+    { id: "fac", title: "نظام هيئة التدريس", file: "videos/fac.mp4", show: () => canFac() || facAny(), desc: "أعضاء هيئة التدريس: الدليل والإجازات والإعارات والرصيد والطلبات والتقارير." },
+    { id: "docs", title: "وثائق الخدمة", file: "videos/docs.mp4", show: () => docsScope(), desc: "الإفادات وبيانات الحالة الوظيفية وطباعتها." },
+  ];
+  function pageHelp(params) {
+    document.title = "شرح الاستخدام — نظام عمليات الموارد البشرية";
+    const L = HELP_VIDEOS.filter((v) => v.show()), cur = L.find((v) => v.id === params.get("v")) || L[L.length > 1 ? 1 : 0];
+    shell("#/help", `<div class="card"><h2>🎬 شرح الاستخدام</h2>
+      <div class="tabs no-print">${L.map((v) => `<a class="tab ${v.id === cur.id ? "on" : ""}" href="#/help?v=${v.id}">${v.title}</a>`).join("")}</div>
+      <div class="helpbox"><div class="helpv"><video id="hv" controls preload="none" playsinline src="${cur.file}?v=1" style="width:100%;border-radius:10px;background:#0b1b33;aspect-ratio:16/9"></video>
+        <div id="hvm" class="hint" style="display:none">الفيديو ده لسه مش مرفوع على الموقع.</div></div>
+        <div class="helpd"><h3 style="margin-top:0">${cur.title}</h3><p>${cur.desc}</p>
+        <p class="hint">الفيديو بيتحمّل لما تضغط تشغيل بس، فمش بيستهلك نت قبل كده. البيانات المعروضة فيه تجريبية.</p></div></div></div>`);
+    const v = $("#hv"); v.onerror = () => { v.style.display = "none"; $("#hvm").style.display = ""; };
+  }
+  (() => { const st = document.createElement("style"); st.textContent = `.helpbox{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}.helpv{flex:1 1 50%;min-width:300px;max-width:50%}.helpd{flex:1 1 40%;min-width:260px}
+    @media (max-width:900px){.helpv{max-width:100%;flex-basis:100%}} .intro-v{margin-top:14px;border-top:1px dashed #cfd6df;padding-top:10px}`; document.head.appendChild(st); })();
+  const loginIntro = () => `<details class="intro-v no-print"><summary style="cursor:pointer;color:var(--navy2);font-weight:600">🎬 تعرّف على النظام (فيديو قصير)</summary>
+    <video controls preload="none" playsinline style="width:100%;margin-top:8px;border-radius:8px;background:#0b1b33" src="videos/intro.mp4?v=1" onerror="this.parentNode.style.display='none'"></video></details>`;
+
   async function route() {
     if (/^#\/verify\//.test(location.hash)) return pageVerify();
     if (!state.profile) return;
@@ -6463,8 +6605,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     // حسابات لازم تغيّر كلمة المرور، أو دور إلزامي له التحقق بخطوتين ومش مفعّله
     if (state.profile.must_change_pw && path !== "#/password") { location.hash = "#/password"; return; }
     if (mfaNeeded() && state.mfaEnrolled === false && !["#/security", "#/password"].includes(path)) { location.hash = "#/security"; return; }
-    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password", "#/inbox", "#/sadir", "#/facadd", "#/security", "#/bin"].includes(path) || /^#\/(msg|topic)\/\d+$/.test(path))) { location.hash = "#/fac"; return; }
-    if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/security", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
+    logScreen(path, params);
+    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password", "#/inbox", "#/sadir", "#/facadd", "#/security", "#/bin", "#/legal", "#/help", "#/activity"].includes(path) || /^#\/(msg|topic)\/\d+$/.test(path))) { location.hash = "#/fac"; return; }
+    if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/security", "#/help", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
     if (path === "#/home" || path === "#" || path === "") return pageHome();
     if (path === "#/employees") return pageEmployees(params);
     if (path === "#/dash") return pageDash();
@@ -6487,6 +6630,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (path === "#/admin/stamps") return pageAdminStamps(params);
     if (path === "#/bin") return pageBin(params);
     if (path === "#/security") return pageSecurity();
+    if (path === "#/activity") return pageActivity(params);
+    if (path === "#/legal") return pageLegal(params);
+    if (path === "#/help") return pageHelp(params);
     if (path === "#/req") return pageReq(params);
     if (path === "#/req/new") return pageReqNew(params);
     const rqm = path.match(/^#\/req\/(\d+)$/);
