@@ -48,7 +48,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   });
 
   const ROLE_LABEL = { admin: "مدير النظام", leaves: "الإجازات", terminations: "إنهاء الخدمة", penalties: "الجزاءات",
-    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", service_docs: "وثائق الخدمة", leadership: "القيادات والإشرافية", academic: "المناصب الأكاديمية", viewer: "اطلاع فقط", entity: "جهة / كلية (تقديم الطلبات)", leave_balance: "رصيد الإجازات السابقة" };
+    promotions: "الترقيات", secondments: "الندب", correspondence: "الصادر والوارد", service_docs: "وثائق الخدمة", leadership: "القيادات والإشرافية", academic: "المناصب الأكاديمية", faculty: "هيئة التدريس", faculty_view: "هيئة التدريس (اطلاع فقط)", viewer: "اطلاع فقط", entity: "جهة / كلية (تقديم الطلبات)", leave_balance: "رصيد الإجازات السابقة" };
   const state = { session: null, profile: null };
   const SETTINGS = {};  // إعدادات مشتركة من قاعدة البيانات
   async function loadSettings() {
@@ -130,7 +130,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const MENU = [
     { href: "#/home", label: "الرئيسية", show: () => true },
     { href: "#/employees", label: "دليل العاملين", show: () => true },
-    { href: "#/employee/new", label: "+ إضافة موظف", show: () => isAdmin() },
+    { href: "#/employee/new", label: "+ إضافة موظف", show: () => isAdmin() || has("service_docs") },
+    { href: "#/employee/new?ext=1", label: "+ إضافة منتدب من الخارج", show: () => has("secondments") && !isAdmin() && !has("service_docs") },
     { href: "#/dash", label: "لوحة الإحصائيات", show: () => true },
     { href: "#/dq", label: "جودة البيانات", show: () => can("admin") },
     { href: "#/monthly", label: "التقرير الشهري", show: () => can("admin") },
@@ -144,7 +145,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/sadir", label: "الصادر والوارد", show: () => can("correspondence") },
     { href: "#/docs", label: "وثائق الخدمة", show: () => can("service_docs") },
     { href: "#/lead", label: "القيادات والإشرافية", show: () => can("leadership") },
-    { href: "#/acad", label: "المناصب الأكاديمية", show: () => can("academic") },
+    { href: "#/acad", label: "المناصب الأكاديمية", show: () => can("academic") && !facOnly() },
+    { href: "#/fac", label: "هيئة التدريس", show: () => canFac() },
+    { href: "#/hrrep", label: "تقارير وبيانات", show: () => ["leaves", "secondments", "penalties", "terminations"].some((k) => can(k)) },
     { href: "#/scans", label: "القرارات الممسوحة", show: () => myCats().length > 0 || has("viewer") },
     { href: "#/wages", label: "الأجور", show: () => can("admin") },
     { href: "#/budget", label: "استمارة 5", show: () => can("admin") },
@@ -158,7 +161,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const ENTITY_MENU = ["#/home", "#/req", "#/msgs"];
   function shell(active, inner) {
     const p = state.profile;
-    const menuShow = (m) => m.show() && (!entityOnly() || ENTITY_MENU.includes(m.href));
+    const menuShow = (m) => m.show() && (!entityOnly() || ENTITY_MENU.includes(m.href)) && (!facOnly() || FAC_MENU.includes(m.href));
     app.innerHTML = `
       <div class="banner"><img src="banner.jpg" alt="جامعة العاصمة — الإدارة العامة لعمليات الموارد البشرية"></div>
       <nav class="topbar">
@@ -167,7 +170,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <form id="gsf" class="no-print" style="display:inline"><input id="gsq" placeholder="🔎 بحث شامل…" style="width:170px;padding:5px 10px;border-radius:8px;border:0"></form>
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 40</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 41</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -401,7 +404,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             ${e.current_post ? `<span class="badge" style="background:#7a5c00;color:#fff">${esc(e.current_post)}</span>` : e.job_title ? `<span class="badge">${esc(e.job_title)}</span>` : ""}${e.job_level ? `<span class="badge">${esc(e.job_level)}</span>` : ""}
             ${e.work_entity ? `<span class="badge">${esc(e.work_entity)}</span>` : ""}
             ${e.current_post ? `<div style="margin-top:6px"><span class="hint">يشغل حاليًا: ${esc(curPostTxt(e))}${e.job_title ? ` — المسمى الوظيفي: ${esc(e.job_title)}` : ""}</span></div>` : ""}</div></div>
-          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ${e.service_status === "بالخدمة" ? `<button class="btn light" id="endSvc">إنهاء خدمة (بدون قرار)</button> ` : ""}` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("admin") ? `<a class="btn light" href="#/wages?t=ledger&e=${e.id}">صحيفة المرتب</a> ` : ""}${can("leave_balance") ? `<a class="btn light" href="#/leavebal?e=${e.id}">رصيد الإجازات السابقة</a> ` : ""}${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
+          <div class="no-print"><a class="btn light" href="#/employees">→ دليل العاملين</a> ${has("service_docs") && !isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> ` : ""}${isAdmin() ? `<a class="btn light" href="#/employee/${e.id}/edit">تعديل البيانات</a> <a class="btn light" href="#/cards?e=${e.id}">كارنيه</a> ${e.service_status === "بالخدمة" ? `<button class="btn light" id="endSvc">إنهاء خدمة (بدون قرار)</button> ` : ""}` : ""}<a class="btn light" href="#/msgs?t=new&e=${e.id}">رسالة بخصوصه</a> ${can("admin") ? `<a class="btn light" href="#/wages?t=ledger&e=${e.id}">صحيفة المرتب</a> ` : ""}${can("leave_balance") ? `<a class="btn light" href="#/leavebal?e=${e.id}">رصيد الإجازات السابقة</a> ` : ""}${can("service_docs") ? `<a class="btn gold" href="#/docs?t=afada&e=${e.id}">إفادة</a> <a class="btn gold" href="#/docs?t=status&e=${e.id}">بيان حالة</a> ` : ""}<button class="btn" onclick="window.print()">طباعة الملف</button></div>
         </div>
       </div>
       <div class="card"><h3>البيانات الأساسية</h3><div class="grid">
@@ -887,7 +890,21 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       اضغط على أي كلمة في المستند وعدّلها قبل الطباعة. للـPDF: اختار «Save as PDF» من نافذة الطباعة.</div>
       <div id="doc" contenteditable="true">${pages.join("")}</div>`;
     const issuer = `مستخرج البيان: ${state.profile.display_name} — ${new Date().toLocaleString("ar-EG")}`;
-    d.querySelectorAll("#doc .pg, #doc .afp, #doc .stm").forEach((p) => p.insertAdjacentHTML("beforeend", `<div style="margin-top:14px;border-top:1px solid #999;padding-top:4px;font-size:10pt;font-family:Tahoma,Arial;color:#333">${esc(issuer)}</div>`));
+    // الصفحات ذات الحجم الثابت (إفادة / بيان حالة وظيفية): المحتوى يتصغّر تلقائيًا ليدخل ورقة A4 واحدة على أي جهاز (حتى لو الخط الأصلي مش موجود)
+    d.head.insertAdjacentHTML("beforeend", `<style>.afp{height:296mm!important;min-height:0!important;overflow:hidden}.afp>.fi,.shp>.fi{display:block}
+      @media print{.afp,.shp{page-break-inside:avoid}}</style>`);
+    d.querySelectorAll("#doc .afp, #doc .shp").forEach((p) => { if (!p.querySelector(":scope > .fi")) p.innerHTML = `<div class="fi">${p.innerHTML}</div>`; });
+    const fitFixed = () => d.querySelectorAll("#doc .afp, #doc .shp").forEach((p) => {
+      const fi = p.querySelector(":scope > .fi"); if (!fi) return;
+      for (let k = 0; k < 3; k++) {
+        fi.style.zoom = k ? fi.style.zoom : "";
+        const cs = w.getComputedStyle(p), avail = p.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4, h = fi.scrollHeight * (parseFloat(fi.style.zoom) || 1);
+        if (h <= avail) break;
+        fi.style.zoom = String(Math.floor((parseFloat(fi.style.zoom) || 1) * (avail / h) * 1000) / 1000);
+      }
+    });
+    w.addEventListener("beforeprint", fitFixed); setTimeout(fitFixed, 50); setTimeout(fitFixed, 600);
+    d.querySelectorAll("#doc .pg, #doc .afp, #doc .stm, #doc .shp").forEach((p) => (p.querySelector(":scope > .fi") || p).insertAdjacentHTML("beforeend", `<div style="margin-top:14px;border-top:1px solid #999;padding-top:4px;font-size:10pt;font-family:Tahoma,Arial;color:#333">${esc(issuer)}</div>`));
     d.getElementById("pp").onclick = () => w.print();
     if (opt.fit) {
       const pages = () => d.querySelectorAll("#doc .pg");
@@ -1687,7 +1704,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       return `<label>${label}<input name="${k}" type="${type === "date" ? "date" : type === "number" ? "number" : "text"}" value="${esc(v)}" ${r}></label>`;
     };
     box.innerHTML = `<div class="card" style="background:#fbf8ee;border-color:var(--gold)">
-      <h3>${row ? "تعديل " + cfg.single : pre && pre._from ? "تجديد " + cfg.single + " (سجل جديد — المدة القديمة بتفضل في السجل)" : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>
+      <h3>${row ? "تعديل " + cfg.single : pre && pre._from ? "تجديد " + cfg.single + " (سجل جديد — المدة القديمة بتفضل في السجل)" : "تسجيل " + cfg.single + " جديد"}</h3><div id="fmsg"></div>${key === "secondments" && !row && (isAdmin() || has("secondments") || has("service_docs")) ? `<p class="hint">منتدب من خارج الجامعة وملوش ملف؟ <a href="#/employee/new?ext=1">أضف بياناته الأول</a>.</p>` : ""}
       <form id="ef"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
         ${row ? `<label>الموظف<input value="${esc(row.employees.full_name)} — ${esc(row.employees.national_id || "")}" disabled></label>`
           : `<label style="grid-column:1/-1">الموظف (اكتب الاسم أو الرقم القومي ثم اختر)<input id="empq" autocomplete="off" required value="${pre && pre.employees ? esc(pre.employees.full_name + " — " + (pre.employees.national_id || "")) : ""}"><select id="emps" size="5" style="display:none"></select></label>`}
@@ -1722,6 +1739,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (!empId) { msg.innerHTML = `<div class="msg err">اختر الموظف من القائمة.</div>`; return; }
       const rec = {};
       cfg.fields.forEach(([k, , type]) => { const v = form[k].value.trim(); rec[k] = v === "" ? null : (type === "number" ? +v : v); });
+      // سنة مكتوبة برقمين (مثلاً 08/12/26 تتحفظ 0026): تتصلح تلقائي لـ 20xx، وأي سنة خارج 1900–2100 تتوقف برسالة واضحة
+      { const fixed = [], bad = [];
+        cfg.fields.forEach(([k, lbl, type]) => {
+          if (type !== "date" || !rec[k]) return;
+          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rec[k]); if (!m) return;
+          const y = +m[1];
+          if (y < 100) { rec[k] = `${y + 2000}-${m[2]}-${m[3]}`; form[k].value = rec[k]; fixed.push(`${lbl}: ${m[3]}/${m[2]}/${y + 2000}`); }
+          else if (y < 1900 || y > 2100) bad.push(`${lbl} (${m[3]}/${m[2]}/${m[1]})`);
+        });
+        if (bad.length) { msg.innerHTML = `<div class="msg err">⛔ السنة غير منطقية في: ${bad.map(esc).join("، ")} — صحّحها وأعد الحفظ.</div>`; return; }
+        if (fixed.length) msg.innerHTML = `<div class="msg">تم تصحيح السنة تلقائيًا → ${fixed.map(esc).join("، ")}</div>`; }
       if (rec.start_date && rec.end_date && rec.end_date < rec.start_date) { msg.innerHTML = `<div class="msg err">تاريخ النهاية قبل البداية.</div>`; return; }
       if (key === "penalties" && rec.status === "ممحو" && !rec.erasure_date) { msg.innerHTML = `<div class="msg err">الجزاء الممحو يحتاج تاريخ المحو.</div>`; return; }
       if (key === "promotions" && !row && !rec.from_level) {
@@ -1894,7 +1922,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       empId = null; clearTimeout(timer);
       timer = setTimeout(async () => {
         const q = toEn(qi.value).trim(); if (q.length < 3) { sl.style.display = "none"; return; }
-        let qb = sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity").eq("archived", false).limit(12);
+        let qb = sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity,insurance_no").eq("archived", false).limit(12);
         qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
         const { data } = await qb; sl._d = data || [];
         sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join("");
@@ -2209,6 +2237,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       sb.from("incentives").select("*").eq("employee_id", id).eq("archived", false).order("effective_date").then((r) => r, () => ({ data: [] })),
       sb.from("posts").select("*").eq("employee_id", id).eq("archived", false).order("start_date").then((r) => r, () => ({ data: [] })),
       photoUrl(e.national_id)]);
+    const wage = await sb.from("payroll_wages").select("wage").eq("employee_id", id).maybeSingle().then((r) => (r && r.data ? r.data.wage : null), () => null);
     const nid = e.national_id || "", nidFem = /^[23]\d{13}$/.test(nid) ? +nid[12] % 2 === 0 : null;
     const g = norm(e.gender || ""), fem0 = /^ان/.test(g) ? true : /^ذكر/.test(g) ? false : null;
     const warns = [];
@@ -2223,7 +2252,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (term || e.service_status === "منتهية خدمته") warns.push(`الموظف منتهية خدمته${term ? ` (${term.termination_type || ""} بتاريخ ${dm(term.termination_date)})` : ""}: عبارة «وما زال يعمل» غلط هنا.`);
     const t = today(), active = [...(lv.data || []), ...(sc.data || [])].find((r) => r.start_date && r.start_date <= t && (!r.end_date || r.end_date >= t));
     if (active) warns.push(`الموظف حاليًا في «${active.leave_type || active.secondment_type}» من ${dm(active.start_date)} إلى ${dm(active.end_date) || "—"}: اتأكد من صيغة العمل بالجامعة.`);
-    return { e, fem: fem0 ?? nidFem ?? false, job, warns, term, leaves: lv.data || [], secs: sc.data || [], pens: pn.data || [], proms: pr.data || [], terms: tm.data || [], incs: (ic && !ic.error && ic.data) || [], posts: (ps && !ps.error && ps.data) || [], photo };
+    return { e, fem: fem0 ?? nidFem ?? false, job, warns, term, leaves: lv.data || [], secs: sc.data || [], pens: pn.data || [], proms: pr.data || [], terms: tm.data || [], incs: (ic && !ic.error && ic.data) || [], posts: (ps && !ps.error && ps.data) || [], photo, wage };
   }
 
   // ---------- الإفادة (نفس صياغة السيستم القديم)
@@ -2408,49 +2437,68 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <table class="sig"><tr><td>المختص</td><td>المراجع</td><td>${esc(docSet("dg_title"))}<br><br>( ${esc(docSet("dg_name"))} )</td></tr></table></div>`;
   }
 
-  // ---------- بيان حالة وظيفية (للعلاقات الثقافية / لإقرار الذمة المالية)
+  // ---------- بيان الحالة الوظيفية (النموذج المعتمد: ورقة A4 واحدة) — يُستخدم للكسب غير المشروع/الذمة المالية وللعلاقات الثقافية
+  const FEM_LV = { "الاول": "الأولى", "الثاني": "الثانية", "الثالث": "الثالثة", "الرابع": "الرابعة", "الخامس": "الخامسة", "السادس": "السادسة", "السابع": "السابعة", "الثامن": "الثامنة", "التاسع": "التاسعة", "العاشر": "العاشرة" };
+  const lvFem = (lv) => { const t = String(lv || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim(); const w = t.split(" ")[0]; return FEM_LV[w] ? t.replace(w, FEM_LV[w]) : String(lv || "").replace(/\s*\([^)]*\)\s*/g, " ").trim(); };
+  const dmz = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
+  const localToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; };
+  const SH_CSS = `.shp{box-sizing:border-box;width:210mm;height:297mm;margin:10px auto;background:#fff;color:#222;direction:rtl;position:relative;overflow:hidden;
+      font-family:"Traditional Arabic","Simplified Arabic",Tahoma,Arial,sans-serif;box-shadow:0 1px 8px #0003}
+    .shp .fi{padding:16mm 20mm 12mm}.shp .hd1{width:100%;border-collapse:collapse;border-bottom:1.4pt solid #555}.shp .hd1 td{border:0;vertical-align:top;padding:0 0 3mm}
+    .shp .hd1 .o{font-size:12.5pt;font-weight:bold;line-height:1.7;color:#222;padding-top:1mm}
+    .shp .au{font-size:14pt;font-weight:bold;margin:9mm 0 0}.shp .ti{text-align:center;font-weight:bold;font-size:21pt;margin:7mm 0 8mm}.shp .ti span{border-bottom:1.6pt solid #333;padding:0 3mm 1mm}
+    .shp table.kvs{width:100%;border-collapse:collapse}.shp table.kvs td{border:0;vertical-align:top;font-size:15pt;font-weight:bold;line-height:1.5;padding:2.1mm 0}
+    .shp table.kvs td.l{width:44%;color:#444;white-space:nowrap}.shp table.kvs td.v{width:56%;color:#111}
+    .shp .ex td{font-size:13pt!important}.shp .ft2{width:100%;border-collapse:collapse;margin-top:9mm;font-size:15pt;font-weight:bold}.shp .ft2 td{border:0;vertical-align:top;padding:1mm 0}
+    @media print{@page{size:A4;margin:0}.shp{margin:0;box-shadow:none;page-break-after:always;page-break-inside:avoid}}`;
+  function levelFull(e) {
+    if (e.fac) return e.job_title;
+    const base = lvFem(e.job_level), grp = String(e.job_group || "").trim(), typ = String(e.job_type_group || "").trim();
+    return [base, grp, typ ? "لوظائف " + typ : ""].filter(Boolean).join(" ");
+  }
   function shortStatusHtml(d, a, kind) {
     const e = d.e, f = a.gender ? a.gender === "f" : d.fem, X = (v) => (v ? esc(v) : BLK);
     const cultural = kind === "cultural";
-    const title = cultural ? "بيان حالة وظيفية" : "بيان الحالة الوظيفية لإقرار الذمة المالية";
-    const to = cultural ? (a.to || "الإدارة العامة للعلاقات الثقافية") : (a.to || "جهاز الكسب غير المشروع");
-    const rows = [["الاسم", X(e.full_name)], ["الرقم القومي", toAr(e.national_id || "") || BLK], ["تاريخ الميلاد", arD(e.birth_date) || BLK], ["محل الميلاد", X(e.birth_place)],
-      ["المؤهل", X([e.qualification, e.qualification_year && toAr(e.qualification_year)].filter(Boolean).join(" — "))], ["تاريخ التعيين", arD(e.appointment_date) || BLK],
-      ["الوظيفة الحالية", X(d.job)], ["الدرجة / المستوى", X(e.job_level)], ["تاريخ شغلها", arD(e.grade_date) || BLK], ["المجموعة النوعية", X(e.job_type_group)], ["جهة العمل", X(e.work_entity)]];
+    const b = D(e.birth_date), endSvc = d.term ? dmz(d.term.termination_date) : (b ? dmz(iso(addY(b, 60))) : "");
+    const jobTxt = [e.job_title, e.work_entity].filter(Boolean).join(" – ");
+    const lvName = lvFem(e.job_level);
+    const wageTxt = a.wage ? `${toEn(a.wage).replace(/[^\d.]/g, "")} جنيهاً` : "";
+    const rows = [
+      ["الاسم", X(e.full_name)], ["الوظيفة", X(jobTxt)], ["تاريخ التعيين", X(dmz(e.appointment_date))], ["تاريخ التعاقد إن وجد", X(a.contract) === BLK ? "لا يوجد" : esc(a.contract)],
+      ["المؤهل وسنة الحصول عليه", X([e.qualification, e.qualification_year].filter(Boolean).join(" "))], ["تاريخ الميلاد", X(dmz(e.birth_date))],
+      ["تاريخ استلام العمل الفعلي", X(dmz(a.actual) || dmz(e.appointment_date))], [e.fac ? "تاريخ شغل الوظيفة الحالية" : `تاريخ الترقية ${lvName ? "للدرجة " + esc(lvName) : "للدرجة الحالية"}`, X(dmz(e.grade_date))],
+      ["المرتب", wageTxt ? esc(wageTxt) : BLK], ["تاريخ نهاية الخدمة", X(endSvc)], ["تاريخ استلام العهدة إن وجدت", a.custody ? esc(a.custody) : "لا يوجد"],
+      ["محل الإقامة الحالي", X(e.address)], ["الرقم القومي", X(e.national_id)], ["صورة ضوئية من بطاقة الرقم القومي", esc(a.idcopy || "مرفقة")], ["المستوى الوظيفي الحالي", X(levelFull(e))]];
+    let extra = "";
     if (cultural) {
-      const ls = [...d.leaves.map((r) => `${r.leave_type || "إجازة"} من ${arD(r.start_date)} إلى ${arD(r.end_date) || BLK}${r.destination_country ? " — " + esc(r.destination_country) : ""}`),
-        ...d.secs.map((r) => `${r.secondment_type || "ندب"} إلى ${esc(r.destination_entity || "")} من ${arD(r.start_date)} إلى ${arD(r.end_date) || BLK}`)];
-      rows.push(["الإجازات والإعارات والانتدابات السابقة", ls.length ? ls.join("<br>") : "لا يوجد"]);
-      rows.push(["الجزاءات السارية", d.pens.filter((p) => p.status === "ساري").map((p) => `${esc(p.penalty_type)} ${p.deduction_days ? toAr(p.deduction_days) + " يوم" : ""} — ${arD(p.decision_date)}`).join("<br>") || "لا يوجد"]);
-      rows.push(["الحالة الوظيفية", d.term ? `منتهية ${f ? "خدمتها" : "خدمته"}` : `${f ? "تعمل" : "يعمل"} بالجامعة حتى تاريخه`]);
-      rows.push(["الغرض", X(a.purpose)]);
-    } else {
-      rows.push(["العنوان", X(e.address)], ["الحالة الاجتماعية", X(e.marital_status)], ["سبب تقديم الإقرار", X(a.purpose)],
-        ["الأجر الوظيفي / الأساسي الشهري", BLK], ["الأجر المكمل / المتغير الشهري", BLK], ["إجمالي الدخل السنوي من الوظيفة", BLK],
-        ["الحالة الوظيفية", d.term ? `منتهية ${f ? "خدمتها" : "خدمته"} (${esc(d.term.termination_type || "")}) بتاريخ ${arD(d.term.termination_date)}` : `${f ? "تعمل" : "يعمل"} بالجامعة حتى تاريخه`]);
+      const ls = [...d.leaves.map((r) => `${esc(r.leave_type || "إجازة")} من ${dmz(r.start_date)} إلى ${dmz(r.end_date) || BLK}${r.destination_country ? " — " + esc(r.destination_country) : ""}`),
+        ...d.secs.map((r) => `${esc(r.secondment_type || "ندب")} إلى ${esc(r.destination_entity || "")} من ${dmz(r.start_date)} إلى ${dmz(r.end_date) || BLK}`)];
+      const pn = d.pens.filter((p) => p.status === "ساري").map((p) => `${esc(p.penalty_type)} ${p.deduction_days ? p.deduction_days + " يوم" : ""} — ${dmz(p.decision_date)}`);
+      extra = `<table class="kvs ex">${[["الإجازات والإعارات والانتدابات", ls.length ? ls.join("<br>") : "لا يوجد"], ["الجزاءات السارية", pn.length ? pn.join("<br>") : "لا يوجد"],
+        ["الحالة الوظيفية", d.term ? `منتهية ${f ? "خدمتها" : "خدمته"}` : `${f ? "تعمل" : "يعمل"} بالجامعة حتى تاريخه`], ["الغرض", X(a.purpose)]].map(([l, v]) => `<tr><td class="l">${l} /</td><td class="v">${v}</td></tr>`).join("")}</table>`;
     }
-    const sg = (t, n) => `<td>${esc(t)}<br><br>( ${esc(n)} )</td>`;
-    return `<style>${ST_CSS}</style><div class="stm" style="font-family:'Traditional Arabic','Simplified Arabic',Tahoma;font-size:15px">
-      <table style="width:100%;border-bottom:1.5pt solid #12365a"><tr><td style="width:110px"><img src="${LOGO()}" style="height:90px"></td>
-        <td style="text-align:center;font-weight:bold;line-height:1.8;color:#12365a"><span style="font-size:18px">جامعة العاصمة</span><br>${esc(docSet("dept1"))}<br>${esc(docSet("dept2"))}</td><td style="width:110px;text-align:left;font-size:12px">التاريخ: ${arD(today())}</td></tr></table>
-      <div class="ttl" style="font-size:22px;margin-top:14px">${title}</div>
-      <p style="text-align:center;font-weight:bold;font-size:16px">مقدم إلى: ${esc(to)}</p>
-      <p style="font-size:15px">تشهد الإدارة العامة لعمليات الموارد البشرية بجامعة العاصمة بأن بيانات ${f ? "السيدة" : "السيد"}/ <b>${esc(e.full_name)}</b> طبقًا لما هو ثابت بملف ${f ? "خدمتها" : "خدمته"} كالآتي:-</p>
-      <table class="st kv" style="font-size:14px">${rows.map(([l, v]) => `<tr><th style="font-size:14px;width:32%">${l}</th><td style="font-size:14px">${v}</td></tr>`).join("")}</table>
-      <p style="font-size:14px;margin-top:10px">وقد أُعطي هذا البيان بناءً على ${f ? "طلبها" : "طلبه"} لتقديمه إلى ${esc(to)} دون أدنى مسئولية على الجامعة.</p>
-      <table class="sig" style="font-size:15px"><tr><td>المختص</td>${sg(docSet("dg_title"), docSet("dg_name"))}${sg(docSet("head_title"), docSet("head_name"))}</tr></table></div>`;
+    const title = "بيان الحالة الوظيفية";
+    return `<style>${SH_CSS}</style><div class="shp"><div class="fi">
+      <table class="hd1"><tr><td style="width:100%"><img src="${LOGO()}" style="height:26mm;display:block;margin-bottom:2mm"><div class="o">${esc(docSet("dept1"))}<br>${esc(docSet("dept2"))}</div></td></tr></table>
+      <div class="au">اسم الجهة / جامعة العاصمة</div>
+      <div class="ti"><span>${title}</span></div>
+      ${a.to ? `<div style="font-size:14pt;font-weight:bold;margin-bottom:3mm">مقدم إلى / ${esc(a.to)}${a.purpose ? " — " + esc(a.purpose) : ""}</div>` : ""}
+      <table class="kvs">${rows.map(([l, v]) => `<tr><td class="l">${l} /</td><td class="v">${v}</td></tr>`).join("")}</table>${extra}
+      <table class="ft2"><tr><td style="width:55%">تحرر في يوم ${dmz(localToday())}</td><td style="text-align:center">يعتمد ،،،<br><br>${esc(docSet("dg_title"))}<br><br>( أ/ ${esc(docSet("dg_name"))} )</td></tr></table>
+    </div></div>`;
   }
 
   // ---------- الشاشة
   const D_TABS = [["afada", "إفادة"], ["status", "بيان حالة"], ["cultural", "بيان للعلاقات الثقافية"], ["disclosure", "بيان لإقرار الذمة المالية"], ["log", "السجل"], ["settings", "الإعدادات"]];
   const D_NAMES = { afada: "إفادة", status: "بيان حالة", cultural: "بيان حالة وظيفية للعلاقات الثقافية", disclosure: "بيان الحالة الوظيفية لإقرار الذمة المالية" };
   async function pageDocs(params) {
-    if (!can("service_docs")) { location.hash = "#/home"; return; }
+    const FACD = params.get("f") === "1";
+    if (!(FACD ? canFac() : can("service_docs"))) { location.hash = "#/home"; return; }
     document.title = "وثائق الخدمة — نظام عمليات الموارد البشرية";
-    const tab = params.get("t") || "afada", eid = params.get("e") || "";
-    const link = (t) => `#/docs?t=${t}${eid ? "&e=" + eid : ""}`;
-    shell("#/docs", `<div class="card"><h2>وثائق الخدمة: الإفادات وبيانات الحالة</h2>
-      <div class="tabs no-print">${D_TABS.filter(([t]) => t !== "settings" || has("service_docs")).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${link(t)}">${l}</a>`).join("")}</div>
+    const tab0 = params.get("t") || "afada", tab = FACD && !["afada", "cultural", "disclosure"].includes(tab0) ? "afada" : tab0, eid = params.get("e") || "";
+    const link = (t) => `#/docs?t=${t}${eid ? "&e=" + eid : ""}${FACD ? "&f=1" : ""}`;
+    shell("#/docs", `<div class="card"><h2>${FACD ? "الإفادات وبيانات الحالة — هيئة التدريس" : "وثائق الخدمة: الإفادات وبيانات الحالة"}</h2>
+      <div class="tabs no-print">${D_TABS.filter(([t]) => FACD ? ["afada", "cultural", "disclosure"].includes(t) : (t !== "settings" || has("service_docs"))).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${link(t)}">${l}</a>`).join("")}</div>
       <div id="dBox"></div></div>`);
     const box = $("#dBox");
     if (tab === "settings") return docsSettings(box);
@@ -2465,6 +2513,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const q = toEn(qi.value).trim(); if (q.length < 2) { sel.style.display = "none"; return; }
+        if (FACD) { const FF = await facLoad(), qn = norm(q); sel._d = FF.people.filter((p) => norm(p.name).includes(qn) || p.nid.startsWith(q)).slice(0, 14).map((p) => ({ id: p.id, full_name: facFullName(p), national_id: p.nid, work_entity: p.college }));
+          sel.innerHTML = sel._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")} — ${esc(e.work_entity || "")}</option>`).join(""); sel.style.display = sel._d.length ? "" : "none"; return; }
         let qb = sb.from("employees").select("id,full_name,national_id,work_entity").eq("archived", false).limit(14);
         qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a2, w) => a2.ilike("full_name_norm", `%${w}%`), qb);
         const { data } = await qb; sel._d = data || [];
@@ -2472,9 +2522,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         sel.style.display = sel._d.length ? "" : "none";
       }, 300);
     });
-    sel.addEventListener("change", () => { location.hash = `#/docs?t=${tab}&e=${sel._d[+sel.value].id}`; });
+    sel.addEventListener("change", () => { location.hash = `#/docs?t=${tab}&e=${sel._d[+sel.value].id}${FACD ? "&f=1" : ""}`; });
     if (!eid) return;
-    const d = await docData(eid);
+    const d = FACD ? await facDocData(eid) : await docData(eid);
     if (!d) { $("#dPrev").innerHTML = `<div class="msg err">الموظف غير موجود.</div>`; return; }
     qi.value = `${d.e.full_name} — ${d.e.national_id || ""}`;
     const chips = docSet("chips").split("\n").map((x) => x.trim()).filter(Boolean);
@@ -2489,6 +2539,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <label style="display:block">التوقيع<select name="sign" style="width:100%"><option value="dg_head">المدير العام + رئيس الإدارة المركزية</option><option value="sec">أمين الجامعة</option><option value="head">رئيس الإدارة المركزية فقط</option><option value="dg">المدير العام فقط</option></select></label>`
         : `<label style="display:block">${tab === "disclosure" ? "سبب تقديم الإقرار" : "الغرض"}<input name="purpose" list="dPur" style="width:100%"></label>
         ${tab === "disclosure" ? `<datalist id="dPur"><option value="إقرار دوري"><option value="التعيين"><option value="الترقية لوظيفة أعلى"><option value="ترك الخدمة"></datalist>` : ""}`}`}
+      ${isAf || isSt ? "" : `<div style="margin-top:8px;border-top:1px dashed #bbb;padding-top:6px"><b>بيانات إضافية في البيان</b>
+        <label style="display:block">المرتب (جنيه)<input name="wage" inputmode="numeric" value="${d.wage ? esc(String(Math.round(+d.wage * 100) / 100)) : ""}" style="width:100%" placeholder="اكتب المرتب"></label>
+        <label style="display:block">تاريخ التعاقد إن وجد<input name="contract" style="width:100%" placeholder="لا يوجد"></label>
+        <label style="display:block">تاريخ استلام العمل الفعلي (فاضي = تاريخ التعيين)<input type="date" name="actual" style="width:100%"></label>
+        <label style="display:block">تاريخ استلام العهدة إن وجدت<input name="custody" style="width:100%" placeholder="لا يوجد"></label>
+        <label style="display:block">صورة بطاقة الرقم القومي<select name="idcopy" style="width:100%"><option>مرفقة</option><option>غير مرفقة</option></select></label></div>`}
       <details style="margin-top:8px"><summary>تعديل البيانات (سيبها فاضية للتعبئة التلقائية)</summary>
         <label style="display:block">السيد / السيدة<select name="gender" style="width:100%"><option value="">تلقائي</option><option value="m">السيد</option><option value="f">السيدة</option></select></label>
         ${isAf ? `<label style="display:block">تاريخ التعيين<input type="date" name="hire" style="width:100%"></label><label style="display:block">الوظيفة<input name="job" style="width:100%" placeholder="${esc(d.job)}"></label>
@@ -2505,7 +2561,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("#dPrint").addEventListener("click", async () => {
       const a = args(), w = openDoc(D_NAMES[tab]);
       fillDoc(w, `${D_NAMES[tab]} - ${d.e.full_name}`, [html()]);
-      if (has("service_docs")) await sb.from("service_docs_log").insert({ employee_id: d.e.id, doc_type: D_NAMES[tab], addressed_to: a.to || a.purpose || null, params: Object.assign({ tab }, a) });
+      if (has("service_docs") && !FACD) await sb.from("service_docs_log").insert({ employee_id: d.e.id, doc_type: D_NAMES[tab], addressed_to: a.to || a.purpose || null, params: Object.assign({ tab }, a) });
     });
     refresh();
   }
@@ -2827,9 +2883,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const A_COLS = [["المنصب", (r) => r.post_type], ["الكلية", (r) => r.faculty], ["القسم", (r) => r.department], ["الاسم", (r) => `${r.rank ? r.rank + " " : ""}${r.name}`], ["طريقة الشغل", (r) => r.mode], ["تاريخ الميلاد", (r) => dm(r.birth_date)],
     ["من", (r) => dm(r.start_date)], ["إلى", (r) => dm(r.end_date)], ["رقم وتاريخ القرار", (r) => [r.decision_no, dm(r.decision_date)].filter(Boolean).join(" — ")], ["الحالة", (r) => postStatus(r).t]];
   async function pageAcad(params) {
-    if (!can("academic")) { location.hash = "#/home"; return; }
+    if (!(can("academic") || canFac())) { location.hash = "#/home"; return; }
     document.title = "المناصب الأكاديمية — نظام عمليات الموارد البشرية";
-    const ro = !has("academic"), tab = params.get("t") || "list";
+    const ro = !(has("academic") || facW()), tab = params.get("t") || "list";
     shell("#/acad", `<div class="card"><div class="emp-head"><h2>المناصب القيادية الأكاديمية${ro ? ' <span class="badge">اطلاع فقط</span>' : ""}</h2>${ro ? "" : `<button class="btn gold no-print" id="aAdd">+ إضافة</button>`}</div>
       <div class="tabs no-print">${[["list", "البيان"], ["alerts", "التنبيهات"], ["stats", "الإحصائيات"]].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/acad?t=${t}">${l}</a>`).join("")}</div>
       <div id="aForm"></div><div id="aBox"><div class="empty">جاري التحميل…</div></div></div>`);
@@ -3799,14 +3855,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   }
   const NID_GOV = { "01": "القاهرة", "02": "الإسكندرية", "03": "بورسعيد", "04": "السويس", "11": "دمياط", "12": "الدقهلية", "13": "الشرقية", "14": "القليوبية", "15": "كفر الشيخ", "16": "الغربية", "17": "المنوفية", "18": "البحيرة", "19": "الإسماعيلية", "21": "الجيزة", "22": "بني سويف", "23": "الفيوم", "24": "المنيا", "25": "أسيوط", "26": "سوهاج", "27": "قنا", "28": "أسوان", "29": "الأقصر", "31": "البحر الأحمر", "32": "الوادي الجديد", "33": "مطروح", "34": "شمال سيناء", "35": "جنوب سيناء", "88": "خارج الجمهورية" };
-  async function pageEmpForm(id) {
-    if (!isAdmin()) { location.hash = "#/employees"; return; }
+  async function pageEmpForm(id, params) {
+    const ext = !id && !!params && params.get("ext") === "1";
+    if (!(isAdmin() || has("service_docs") || (ext && has("secondments")))) { location.hash = "#/employees"; return; }
     const main = shell("#/employees", `<div class="card"><div class="empty">جاري التحميل…</div></div>`);
     let e = {};
     if (id) { const { data } = await sb.from("employees").select("*").eq("id", id).maybeSingle(); if (!data) { main.innerHTML = `<div class="card"><div class="msg err">الموظف غير موجود.</div></div>`; return; } e = data; }
     const ents = (await workEntities().catch(() => [])) || [];
     const F = EMP_FIELDS.filter(([, k]) => !["id", "_unit"].includes(k));
-    main.innerHTML = `<div class="card"><div class="emp-head"><h2>${id ? "تعديل بيانات: " + esc(e.full_name) : "إضافة موظف جديد"}</h2><a class="btn light" href="${id ? "#/employee/" + id : "#/employees"}">رجوع</a></div>
+    main.innerHTML = `<div class="card"><div class="emp-head"><h2>${id ? "تعديل بيانات: " + esc(e.full_name) : ext ? "إضافة منتدب من خارج الجامعة" : "إضافة موظف جديد"}</h2><a class="btn light" href="${id ? "#/employee/" + id : "#/employees"}">رجوع</a></div>
       <form id="ef2"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
         <label style="grid-column:span 2">الاسم رباعي<input name="full_name" value="${esc(e.full_name || "")}" required></label>
         ${F.map(([l, k, kind]) => `<label>${l}<input name="${k}" ${kind === "date" ? 'type="date"' : ""} value="${esc(e[k] ?? "")}" ${EMP_LISTS[k] || k === "work_entity" ? `list="el_${k}"` : ""}>${EMP_LISTS[k] ? `<datalist id="el_${k}">${EMP_LISTS[k].map((o) => `<option value="${o}">`).join("")}</datalist>` : ""}
@@ -3815,6 +3872,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       </div><p class="hint">الرقم القومي لازم يكون 14 رقم، وهو الأساس: تاريخ الميلاد والنوع ومحافظة الميلاد بيتاخدوا منه لوحدهم ومش بيتعدّلوا باليد. نوع التعيين لازم يكون واحد من التلاتة.</p>
       <button class="btn gold">حفظ</button> <span id="efm"></span></form></div>`;
     const f = $("#ef2");
+    if (ext && f.employment_status && !f.employment_status.value) f.employment_status.value = "منتدب من خارج الجامعة";
     jobCascade(f, e).then(() => {
       // المتعاقد (عقد وظيفي / استعانة) مالوش مجموعة نوعية ولا مسمى ولا مستوى
       const ctr = () => /^متعاقد/.test((f.funding && f.funding.value) || "");
@@ -3842,7 +3900,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         if (dup && dup.length) { $("#efm").innerHTML = `<span style="color:#b42318">الرقم القومي ده موجود بالفعل للموظف <a href="#/employee/${dup[0].id}">${esc(dup[0].full_name)}</a>.</span>`; return; } }
       const res = id ? await sb.from("employees").update(rec).eq("id", id).select("id").single() : await sb.from("employees").insert(rec).select("id").single();
       if (res.error) { $("#efm").innerHTML = `<span style="color:#b42318">تعذّر الحفظ: ${esc(res.error.message)}</span>`; return; }
-      entityCache = null; location.hash = `#/employee/${res.data.id}`;
+      entityCache = null; location.hash = ext ? "#/secondments" : `#/employee/${res.data.id}`;
     };
   }
 
@@ -4243,26 +4301,34 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     let picked = []; const qi = $("#cq"), sl = $("#cqs"); let t;
     const show = () => { $("#cl").innerHTML = picked.length ? `المختارين: ${picked.map((e) => esc(e.full_name)).join("، ")} <a href="#" id="cclr">مسح</a>` : ""; const c = $("#cclr"); if (c) c.onclick = (e) => { e.preventDefault(); picked = []; show(); }; };
     qi.oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = toEn(qi.value).trim(); if (q.length < 2) { sl.style.display = "none"; return; }
-      let qb = sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity").eq("archived", false).limit(12);
+      let qb = sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity,insurance_no").eq("archived", false).limit(12);
       qb = /^\d+$/.test(q) ? qb.like("national_id", `${q}%`) : norm(q).split(" ").reduce((a, w) => a.ilike("full_name_norm", `%${w}%`), qb);
       const { data } = await qb; sl._d = data || []; sl.innerHTML = sl._d.map((e, i) => `<option value="${i}">${esc(e.full_name)} — ${esc(e.national_id || "")}</option>`).join(""); sl.style.display = sl._d.length ? "" : "none"; }, 300); };
     sl.onchange = () => { const e = sl._d[+sl.value]; if (!picked.find((x) => x.id === e.id)) picked.push(e); qi.value = ""; sl.style.display = "none"; show(); };
     const pre = params.get("e");
-    if (pre) { const { data } = await sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity").eq("id", pre).maybeSingle(); if (data) { picked = [data]; show(); } }
+    if (pre) { const { data } = await sb.from("employees").select("id,full_name,national_id,job_title,current_post,job_level,work_entity,insurance_no").eq("id", pre).maybeSingle(); if (data) { picked = [data]; show(); } }
     $("#cf").onsubmit = async (ev) => {
       ev.preventDefault(); let list = picked.slice();
       const ent = ev.target.ent.value.trim();
-      if (ent) list = list.concat(await fetchAll("employees", "id,full_name,national_id,job_title,current_post,job_level,work_entity", (q) => q.eq("archived", false).eq("service_status", "بالخدمة").eq("work_entity", ent)));
+      if (ent) list = list.concat(await fetchAll("employees", "id,full_name,national_id,job_title,current_post,job_level,work_entity,insurance_no", (q) => q.eq("archived", false).eq("service_status", "بالخدمة").eq("work_entity", ent)));
       if (!list.length) return alertBox("اختار موظف أو جهة عمل.");
       const w = openDoc("كارنيهات"), ph = {};
       for (let i = 0; i < list.length; i += 100) { const paths = list.slice(i, i + 100).filter((e) => e.national_id).map((e) => `${e.national_id}.jpg`);
         if (!paths.length) continue; const { data } = await sb.storage.from("photos").createSignedUrls(paths, 3600); (data || []).forEach((x) => { if (x && x.signedUrl && !x.error) ph[(x.path || "").replace(/\.jpg$/, "")] = x.signedUrl; }); }
-      const card = (e) => `<div class="idc"><div class="idh"><img src="${LOGO()}"><div><b>جامعة العاصمة</b><br>الإدارة العامة لعمليات الموارد البشرية</div></div>
-        <div class="idb">${ph[e.national_id] ? `<img class="idp" src="${ph[e.national_id]}" style="object-fit:cover;border:1pt solid #12365a">` : '<div class="idp">صورة</div>'}<div class="idt"><b style="font-size:12pt">${esc(e.full_name)}</b><br>${e.current_post ? esc(e.current_post) : `${esc(e.job_title || "")} ${esc(e.job_level || "")}`}<br>${esc(e.work_entity || "")}<br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi></div></div></div>`;
-      const css = `<style>.idsheet{display:grid;grid-template-columns:86mm 86mm;gap:6mm 8mm;justify-content:center}.idc{width:86mm;height:54mm;border:1.2pt solid #12365a;border-radius:3mm;overflow:hidden;font-family:Tahoma,Arial;font-size:9pt;background:#fff;page-break-inside:avoid}
+      const front = (e) => `<div class="idc"><div class="idh"><img src="${LOGO()}"><div><b>جامعة العاصمة</b><br>الإدارة العامة لعمليات الموارد البشرية</div></div>
+        <div class="idb">${ph[e.national_id] ? `<img class="idp" src="${ph[e.national_id]}" style="object-fit:cover;border:1pt solid #12365a">` : '<div class="idp">صورة</div>'}<div class="idt"><b style="font-size:11.5pt">${esc(e.full_name)}</b><br>${e.current_post ? esc(e.current_post) : `${esc(e.job_title || "")} ${esc(e.job_level || "")}`}<br>${esc(e.work_entity || "")}<br>الرقم القومي: <bdi>${esc(e.national_id || "")}</bdi><br>الكود التأميني: <bdi>${esc(e.insurance_no || "—")}</bdi></div></div></div>`;
+      const back = () => `<div class="idc idk"><i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i><i class="bl b4"></i><div class="disc"></div><img class="lg3d" src="${LOGO()}">
+        <div class="idn"><b>الإدارة العامة لعمليات الموارد البشرية</b><span>جامعة العاصمة</span></div></div>`;
+      const css = `<style>@page{size:A4;margin:5mm}.idsheet{display:grid;grid-template-columns:86mm 86mm;gap:3mm 6mm;justify-content:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .cpg{width:178mm;margin:8px auto;page-break-after:always;background:#fff}.idc{box-sizing:border-box;width:86mm;height:54mm;border:1.2pt solid #12365a;border-radius:3mm;overflow:hidden;font-family:Tahoma,Arial;font-size:8.5pt;background:#fff;page-break-inside:avoid;position:relative}
         .idh{background:#12365a;color:#fff;display:flex;gap:2mm;align-items:center;padding:1.5mm 3mm;font-size:8pt;line-height:1.35}.idh img{height:10mm;background:#fff;border-radius:2mm;padding:.5mm}
-        .idb{display:flex;gap:3mm;padding:3mm}.idp{width:20mm;height:25mm;border:1pt dashed #999;display:flex;align-items:center;justify-content:center;color:#999;flex:none}.idt{line-height:1.6}</style>`;
-      const pages = []; for (let i = 0; i < list.length; i += 10) pages.push(`<div class="pg"><div class="idsheet">${list.slice(i, i + 10).map(card).join("")}</div></div>`);
+        .idb{display:flex;gap:3mm;padding:2.5mm 3mm}.idp{width:20mm;height:25mm;border:1pt dashed #999;display:flex;align-items:center;justify-content:center;color:#999;flex:none}.idt{line-height:1.55}
+        .idk{background:linear-gradient(135deg,#0d2a4a 0%,#1d5a8a 55%,#0f3f66 100%);border-color:#0d2a4a}.idk .bl{position:absolute;border-radius:50%;filter:blur(6mm);opacity:.9}
+        .idk .b1{width:34mm;height:34mm;left:-8mm;top:-10mm;background:#d4b56a}.idk .b2{width:38mm;height:30mm;right:-10mm;bottom:-8mm;background:#19a3a0}.idk .b3{width:26mm;height:26mm;right:6mm;top:-9mm;background:#7a9fd1;opacity:.75}.idk .b4{width:30mm;height:22mm;left:4mm;bottom:-10mm;background:#c0463a;opacity:.55}
+        .idk .disc{position:absolute;left:50%;top:5mm;width:31mm;height:31mm;margin-left:-15.5mm;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0%,#eaf0f7 55%,#b7c6d9 100%);box-shadow:0 2mm 3.5mm rgba(0,0,0,.4),inset 0 -1.2mm 2.5mm rgba(0,0,0,.18),inset 0 1mm 1.5mm rgba(255,255,255,.9)}
+        .idk .lg3d{position:absolute;left:50%;top:8.5mm;height:24mm;transform:translateX(-50%);filter:drop-shadow(0 1mm .8mm rgba(0,0,0,.4))}
+        .idk .idn{position:absolute;left:0;right:0;bottom:0;padding:2mm 3mm 2.2mm;text-align:center;color:#fff;background:linear-gradient(0deg,rgba(6,24,44,.78),rgba(6,24,44,0));text-shadow:0 .3mm .8mm rgba(0,0,0,.6)}.idk .idn b{display:block;font-size:9.5pt;line-height:1.35}.idk .idn span{font-size:7.5pt;opacity:.9}</style>`;
+      const pages = []; for (let i = 0; i < list.length; i += 5) pages.push(`<div class="cpg"><div class="idsheet">${list.slice(i, i + 5).map((e) => front(e) + back()).join("")}</div></div>`);
       fillDoc(w, "كارنيهات العاملين", [css, ...pages]);
     };
   }
@@ -4722,6 +4788,576 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("#rlK").innerHTML = checks.map((c, i) => `<a class="kpi" href="${c[1]}" style="text-decoration:none;background:${res[i] == null ? "#667085" : res[i] ? "#b42318" : "#067647"}"><b>${res[i] == null ? "—" : res[i].toLocaleString("ar-EG")}</b><span>${c[0]}</span></a>`).join("");
   }
 
+
+  // ================================================================ هيئة التدريس — منطق البيانات (قراءة ملفات الفاروق وتوحيدها)
+  const FAC_RANKS = ["أستاذ", "أستاذ مساعد", "مدرس", "مدرس مساعد", "معيد"];
+  const FAC_GROUPS = [["أستاذ", "الأساتذة"], ["أستاذ مساعد", "الأساتذة المساعدون"], ["مدرس", "المدرسون"]];
+  const FAC_KINDS = ["إجازة", "إعارة", "ندب", "مهمة علمية", "بعثة"];
+  const FAC_OTHER = "جهات إدارية أخرى بالجامعة";
+  // أقسام الفاروق اللي مفيهاش اسم الكلية: تخمين تلقائي (بيتقدم عليه أي تحديد يدوي من شاشة جودة البيانات). الترتيب مهم.
+  const FAC_GUESS = [
+    ["كلية الحقوق", /قانون|مرافعات|شريعه|اقتصاد والماليه|فلسفه القانون/],
+    ["كلية الخدمة الاجتماعية", /خدمه الفرد|خدمه الجماعه|تخطيط اجتماعي|مجالات|تشريعات اجتماعيه/],
+    ["كلية التمريض", /^تمريض|اداره تمريض/],
+    ["كلية الصيدلة", /عقاقير|صيدلانيات|كيمياء صيدليه|ادويه والسموم|ممارسه صيدليه|كيمياء عضويه صيدليه|كيمياء تحليليه/],
+    ["كلية السياحة والفنادق", /سياحيه|ارشاد سياحي|فندقيه/],
+    ["كلية الفنون التطبيقية", /غزل|طباعه المنسوجات|تصميم داخلي|تصميم صناعي|طباعه والنشر|^زخرفه|ملابس جاهزه|^زجاج|^خزف|منتجات معدنيه|اثاثات|^اعلان|فوتوغرافيا|صناعات جلديه/],
+    ["كلية الفنون الجميلة", /نحت|جرافيك|ديكور|^عماره|^تصوير/],
+    ["كلية التربية الموسيقية", /صولفيج|اداء، الغناء|اداء الغناء|موسيقي عربيه|نظريات والتاليف|بيانو/],
+    ["كلية الاقتصاد المنزلي", /ملابس والنسيج|ملابس و نسيج|^علوم التغذيه|^التغذيه|اقتصاد منزلي|اداره مؤسسات الاسره/],
+    ["كلية التكنولوجيا والتعليم", /تعليم صناعي|تكنولوجيا (الالكترونيات|السيارات|الانتاج|الكهرباء)/],
+    ["كلية التربية", /اصول التربيه|مناهج وطرق|تربيه مقارنه|^الصحه النفسيه|علم النفس التربوي|رياض الاطفال|تكنولوجيا التعليم/],
+    ["كلية التجارة وإدارة الأعمال", /^محاسبه|اقتصاديات التجاره|اداره الاعمال|علوم سياسيه|رياضه والتامين|^عربي -|^لغات -|^اقتصاد$/],
+    ["كلية الحاسبات والذكاء الاصطناعي", /علوم الحاسب|تكنولوجيا المعلومات|^نظم المعلومات/],
+    ["كلية الطب", /الميكروبيولوجيا والمناعه/],
+    ["كلية العلوم", /^الكيمياء|^كيمياء|فيزياء|فيزيائيه|^الرياضيات|جيولوجيا|^ارض|نبات|ميكروبيولوجي|علم الحيوان|بيولوجيه|احصاء|بصريات/],
+    ["كلية الآداب", /لغه (الانجليزيه|العربيه|الفرنسيه|الالمانيه|الايطاليه|الاسبانيه)|لغات الشرقيه|جغرافيا|^الاجتماع|علم النفس|مكتبات|اثار|^التاريخ|^الفلسفه|علوم المسرح|^الاعلام/],
+    ["كلية الهندسة (يحتاج تحديد: حلوان / المطرية)", /هندسه|تصميم ميكانيكي|فيزيقا/],
+    [FAC_OTHER, /جامعه حلوان|مستشفي|مركز|اداره عامه/],
+  ];
+  const facTxt = (s) => String(s ?? "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  const facDate = (s) => {
+    s = toEn(String(s || "")).trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s), y, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; } else { m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); if (!m) return null; d = +m[1]; mo = +m[2]; y = +m[3]; }
+    if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1) return null;
+    d = Math.min(d, new Date(Date.UTC(y, mo, 0)).getUTCDate());
+    return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
+  function facParseHtml(text) {
+    const rows = String(text).split(/<TR/i).slice(1), out = rows.map((r) => {
+      const cells = r.split(/<\/TD>/i); cells.pop();
+      return cells.map((c) => { c = c.replace(/^[^<]*>/, ""); const m = /<img[^>]*src=['"]([^'"]+)['"]/i.exec(c);
+        return (m ? m[1] : c.replace(/<[^>]+>/g, "")).replace(/&nbsp;|\u00a0/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim(); });
+    });
+    if (!out.length) return [];
+    const hdr = out.shift().map((h) => h.replace(/^.*>\s*/, "").trim());
+    return out.filter((r) => r.length >= 3).map((r) => { const o = {}; hdr.forEach((h, i) => { if (h) o[h] = r[i] ?? ""; }); return o; });
+  }
+  function facRankOf(raw) {
+    let t = norm(facTxt(raw)); if (!t) return { rank: "", kind: "عادي" };
+    const kind = /غير متفرغ/.test(t) ? "عادي" : /متفرغ/.test(t) ? "متفرغ" : /لقب علمي/.test(t) ? "لقب علمي" : "عادي";
+    t = t.replace(/غير متفرغ|متفرغ|لقب علمي/g, "").replace(/\s+/g, " ").trim();
+    const rank = /^استاذ مساعد/.test(t) ? "أستاذ مساعد" : /^استاذ/.test(t) ? "أستاذ" : /^مدرس مساعد/.test(t) ? "مدرس مساعد" : /^مدرس/.test(t) ? "مدرس" : /^معيد/.test(t) ? "معيد" : /^زميل/.test(t) ? "زميل"
+      : /^استشاري مساعد/.test(t) ? "استشاري مساعد" : /^استشاري/.test(t) ? "استشاري" : facTxt(raw);
+    return { rank, kind };
+  }
+  function facSplitName(n) {
+    n = facTxt(n); const m = /^((?:أ\.?\s*م\.?\s*د|أ\.?\s*د|م\.?\s*د|د|أ|م\.?\s*م)\s*\.?)\s*\/\s*(.+)$/.exec(n);
+    return m ? [m[1].replace(/\s+/g, ""), m[2].trim()] : ["", n];
+  }
+  const facCanonCollege = (c) => { c = facTxt(c).replace(/ و /g, " و").replace(/ى(?=\s|$)/g, "ي").replace(/\s*-\s*$/, ""); if (/كلية التجارة وإدارة الأعمال|كلية التجارة و إدارة الأعمال/.test(c)) return "كلية التجارة وإدارة الأعمال";
+    if (/السياحه?\s*و\s*الفنادق|السياحة والفنادق/.test(norm(c))) return "كلية السياحة والفنادق"; return c; };
+  // الكلية والقسم من «الجهة» و«القسم» في الفاروق. overrides: {dept_key: college} من جدول fac_dept_map
+  function facUnit(jh, qsm, overrides) {
+    jh = facTxt(jh); qsm = facTxt(qsm); overrides = overrides || {};
+    let college = "", dept = "", m;
+    if ((m = /^(كلية[^-]+?)\s*-\s*(.+)$/.exec(jh))) { college = facCanonCollege(m[1]); dept = m[2].replace(/^قسم\s+/, "").trim(); }
+    else if (/^كلية/.test(jh)) { college = facCanonCollege(jh); dept = qsm && !/^كلية/.test(qsm) && norm(qsm) !== norm(jh) ? qsm.replace(/^قسم\s+/, "") : ""; }
+    else if (/^(الإدارة العامة|الادارة العامة)/.test(jh)) { college = FAC_OTHER; dept = jh.replace(/^الإدارة العامة ل\s*/, ""); }
+    else {
+      dept = (qsm || jh).replace(/^قسم\s+/, "").trim(); const k = norm(dept);
+      if (overrides[k]) college = overrides[k];
+      else { const g = FAC_GUESS.find(([, rx]) => rx.test(k)); college = g ? g[0] : ""; }
+      if (/^كلية الفنون التطبيقية$|^التربية الفنية$/.test(dept)) dept = "";
+    }
+    if (norm(dept) === "التربيه الفنيه" && (!college || /التربية الفنية/.test(college))) { college = "كلية التربية الفنية"; dept = ""; }
+    return { college, dept };
+  }
+  function facLeaveKind(t) {
+    t = norm(t);
+    if (/اعار/.test(t)) return ["إعارة", /داخلي|داخليه/.test(t) ? "بالداخل" : "بالخارج"];
+    if (/ندب/.test(t)) return ["ندب", /داخل/.test(t) ? "بالداخل" : ""];
+    if (/مهمات علميه|مهمه علميه|اشراف مشترك/.test(t)) return ["مهمة علمية", /داخلي/.test(t) ? "بالداخل" : ""];
+    if (/بعثات|بعثه/.test(t)) return ["بعثة", /داخليه/.test(t) ? "بالداخل" : "بالخارج"];
+    if (/العمل بالخارج/.test(t)) return ["إعارة", "بالخارج"];
+    return ["إجازة", ""];
+  }
+  // سجل واحد من ملف الفاروق الكبير (b) + بيانات الملف الإضافي لو موجودة (a)
+  function facMakePerson(b, a, overrides) {
+    const nid = toEn(b["رقم البطاقة"] || "").replace(/\D/g, ""), [prefix, name] = facSplitName(b["الإسم"]);
+    const rk = facRankOf(b["الوظيفة"]), gr = facRankOf(b["الدرجة المالية الحالية"]).rank;
+    const u = facUnit(b["الجهة"], b["القسم"], overrides), ok = /^[23]\d{13}$/.test(nid);
+    const y = ok ? (nid[0] === "2" ? 1900 : 2000) + +nid.slice(1, 3) : null;
+    const nidBirth = ok ? facDate(`${y}-${nid.slice(3, 5)}-${nid.slice(5, 7)}`) : null;
+    const rec = { nid, name, title_prefix: prefix || null, rank: rk.rank || gr || "", rank_kind: rk.kind, grade: gr || rk.rank || "", college: u.college || null, dept: u.dept || null,
+      entity_raw: facTxt(b["الجهة"]) || null, spec_general: facTxt(b["التخصص العام"]) || null, spec_fine: facTxt(b["التخصص الدقيق"]) || null,
+      gender: ok ? (+nid[12] % 2 ? "ذكر" : "أنثى") : (facTxt(b["النوع"]) || null), birth_date: nidBirth || facDate(b["تاريخ الميلاد"]), birth_place: facTxt(b["محل الميلاد"]) || null,
+      religion: facTxt(b["الديانة"]) || null, nationality: facTxt(b["الجنسية"]) || null, marital: facTxt(b["الحالة الإجتماعية"]) || null,
+      governorate: (ok && NID_GOV[nid.slice(7, 9)]) || facTxt(b["المحافظة"]) || null, address: facTxt(b["العنوان"]) || null, phone: toEn(facTxt(b["الموبايل"])) || null,
+      insurance_no: facTxt(b["الرقم التأميني"]) || null, hire_date: facDate(b["تاريخ التعيين"]), hire_virtual_date: facDate(b["تاريخ التعيين الفرضي"]), receive_date: facDate(b["تاريخ استلام العمل"]),
+      rank_date: facDate(b["تاريخ شغل الدرجة"]), title_date: facDate(b["تاريخ اللقب العلمى"]), pension_date: facDate(b["تاريخ الخروج على المعاش"]),
+      qualification: facTxt(b["المؤهل الحالى"] || b["المؤهل"]) || null, qual_year: facTxt(b["سنة المؤهل الحالي"] || b["سنة المؤهل"]) || null, last_qual_spec: facTxt(b["تخصص آخر مؤهل"]) || null, qual_entity: facTxt(b["جهة المؤهل"]) || null,
+      assigned_work: facTxt(b["العمل القائم به"]) || null, military: facTxt(b["الموقف من التجنيد"]) || null, status: "بالخدمة", source: "الفاروق", extra: {} };
+    const ex = rec.extra;
+    if (b["الصورة الشخصية"] && !/no-image/i.test(b["الصورة الشخصية"])) ex.photo_ref = b["الصورة الشخصية"];
+    if (facTxt(b["الدورات التدريبية"])) ex.courses = facTxt(b["الدورات التدريبية"]);
+    if (a) {
+      ["بيانات الدكتوراه", "ببيانات الماجستير", "عنوان الرسالة"].forEach((k, i) => { const v = facTxt(a[k]); if (v) ex[["phd", "master", "thesis"][i]] = v; });
+      if (facTxt(a["حالة الانتداب او الالحاق والإعارة"])) ex.pos_status = facTxt(a["حالة الانتداب او الالحاق والإعارة"]);
+      if (facTxt(a["نوع الجزاء"])) ex.penalty = facTxt(a["نوع الجزاء"]);
+      if (!rec.military && facTxt(a["الموقف من التجنيد"])) rec.military = facTxt(a["الموقف من التجنيد"]);
+      if (!rec.last_qual_spec && facTxt(a["تخصص آخر مؤهل"])) rec.last_qual_spec = facTxt(a["تخصص آخر مؤهل"]);
+    }
+    return rec;
+  }
+  // الإجازات/الإعارات/الندب/المهمات: من أعمدة الإجازة في الملف الكبير ومن نصوص الملف الإضافي
+  function facMakeLeaves(b, a) {
+    const out = [], push = (kind, type, dir, dest, s, e, src) => { if (type) out.push({ kind, leave_type: type, direction: dir || null, destination: dest || null, start_date: s, end_date: e, source: src }); };
+    const t = facTxt(b["نوع الأجازة"]);
+    if (t) { const [k, d] = facLeaveKind(t); push(k, t, d, null, facDate(b["من"]), facDate(b["إلى"]), "الفاروق"); }
+    if (a) {
+      const rx = /-\s*([^]*?)\s*-\s*من\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+إل[يى]\s+(\d{1,2}\/\d{1,2}\/\d{4})/g; let m;
+      const txt = (s, isNdb) => { rx.lastIndex = 0; while ((m = rx.exec(s))) { const name = facTxt(m[1]); if (!name) continue;
+        if (isNdb) push("ندب", "ندب", "بالخارج", /^\d+$/.test(name) ? null : name, facDate(m[2]), facDate(m[3]), "الفاروق (ملف إضافي)");
+        else { const [k, d] = facLeaveKind(name); push(k, name, d, null, facDate(m[2]), facDate(m[3]), "الفاروق (ملف إضافي)"); } } };
+      txt(a["بيانات الإنتدابات"] || "", true); txt(a["البعثات والاعارة والمهمات العلمية"] || "", false);
+    }
+    return out;
+  }
+  // تجميع الملفين (التعرف على الملف من عناوين الأعمدة)
+  function facBuild(filesRows, overrides) {
+    let big = [], extra = [];
+    filesRows.forEach((rows) => { if (!rows.length) return; if ("الصورة الشخصية" in rows[0] || "الدرجة المالية الحالية" in rows[0]) big = big.concat(rows); else if ("بيانات الدكتوراه" in rows[0] || "نوع الجزاء" in rows[0]) extra = extra.concat(rows); });
+    const ex = new Map(); extra.forEach((r) => { const n = toEn(r["رقم البطاقة"] || "").replace(/\D/g, ""); if (n) ex.set(n, r); });
+    const people = new Map(), leaves = [], dup = [], bad = [];
+    big.forEach((b) => {
+      const nid = toEn(b["رقم البطاقة"] || "").replace(/\D/g, "");
+      if (!/^\d{14}$/.test(nid)) { bad.push(b["الإسم"] || "—"); return; }
+      const rec = facMakePerson(b, ex.get(nid), overrides);
+      if (people.has(nid)) { dup.push(rec.name); const o = people.get(nid); Object.keys(rec).forEach((k) => { if (k !== "extra" && (o[k] == null || o[k] === "") && rec[k] != null && rec[k] !== "") o[k] = rec[k]; }); return; }
+      people.set(nid, rec); facMakeLeaves(b, ex.get(nid)).forEach((l) => leaves.push(Object.assign({ nid }, l)));
+    });
+    // ناس موجودين في الملف الإضافي بس
+    const onlyExtra = [...ex.keys()].filter((n) => !people.has(n));
+    return { people: [...people.values()], leaves, dup, bad, onlyExtra, extraCount: ex.size };
+  }
+  // ---------- حسابات مشتركة على بيانات هيئة التدريس
+  const facActive = (p) => !p.archived && (p.status || "بالخدمة") === "بالخدمة";
+  const facTitleRank = (p) => p.rank || "";
+  const facSeniority = (p) => (p.rank_kind === "لقب علمي" ? (p.title_date || p.rank_date) : p.rank_date) || "";
+  const facGradeRank = (p) => { const g = facRankOf(p.grade).rank; return FAC_RANKS.includes(g) ? g : (FAC_RANKS.includes(p.rank) ? p.rank : ""); };
+  const facFullName = (p) => `${p.title_prefix ? p.title_prefix + " " : ""}${p.name}`;
+  function facOnLeave(leaves, pid, day) {
+    return leaves.filter((l) => l.person_id === pid && !l.archived && l.start_date && l.start_date <= day && (!l.end_date || l.end_date >= day))
+      .sort((a, b) => (b.start_date || "").localeCompare(a.start_date || ""));
+  }
+  const facLeaveTxt = (l) => `${l.leave_type}${l.destination ? " — " + l.destination : ""}${l.end_date ? " حتى " + dm(l.end_date) : " (بدون تاريخ نهاية)"}`;
+  const facCmpAr = (a, b) => String(a || "").localeCompare(String(b || ""), "ar");
+  // ترتيب أعضاء مجلس الكلية: القسم، ثم الأقدمية في الوظيفة الحالية (الأقدم أولًا)، ثم تاريخ التعيين، ثم الاسم
+  function facCouncilSort(list, order) {
+    const byName = (a, b) => facCmpAr(a.name, b.name);
+    const sen = (a, b) => (facSeniority(a) || "9999").localeCompare(facSeniority(b) || "9999") || (a.hire_date || "9999").localeCompare(b.hire_date || "9999") || byName(a, b);
+    const hire = (a, b) => (a.hire_date || "9999").localeCompare(b.hire_date || "9999") || sen(a, b);
+    const f = order === "hire" ? hire : order === "name" ? byName : sen;
+    return list.slice().sort((a, b) => facCmpAr(a.dept || "ي", b.dept || "ي") || f(a, b));
+  }
+
+  // ================================================================ هيئة التدريس — الشاشات
+  HEAD_DEF.faculty = "الإدارة العامة لعمليات الموارد البشرية\nهيئات تدريس";
+  const FAC_ROLES_ONLY = ["faculty", "faculty_view", "academic"];
+  const facOnly = () => !!state.profile && !isAdmin() && state.profile.roles.length > 0 && state.profile.roles.every((r) => FAC_ROLES_ONLY.includes(r)) && (state.profile.roles.includes("faculty") || state.profile.roles.includes("faculty_view"));
+  const canFac = () => has("faculty") || has("faculty_view");
+  const facW = () => has("faculty");
+  const FAC_TABS = [["dash", "الإحصائيات"], ["dir", "الدليل"], ["councils", "مجالس الكليات"], ["leaves", "الإجازات والإعارات والانتدابات"], ["vac", "الوظائف"], ["hire", "التعيينات"],
+    ["acad", "المناصب الأكاديمية", "#/acad"], ["docs", "الإفادات وبيانات الحالة", "#/docs?f=1"], ["dq", "جودة البيانات"], ["import", "الاستيراد من الفاروق"]];
+  let FAC = null;
+  async function facLoad(force) {
+    if (!force && FAC && Date.now() - FAC.t < 45000) return FAC;
+    const [people, leaves, maps, vac, posts] = await Promise.all([
+      fetchAll("fac_people", "*", (q) => q.eq("archived", false)), fetchAll("fac_leaves", "*", (q) => q.eq("archived", false)),
+      sb.from("fac_dept_map").select("*").then((r) => r.data || [], () => []), fetchAll("fac_vacancies", "*", null).catch(() => []),
+      fetchAll("academic_posts", "*", (q) => q.eq("archived", false)).catch(() => [])]);
+    const byId = new Map(people.map((p) => [p.id, p])), overrides = {}; maps.forEach((m) => { overrides[m.dept_key] = m.college; });
+    const postBy = new Map(); const day = today();
+    posts.forEach((r) => { if (r.left_date || (r.start_date && r.start_date > day) || (r.end_date && r.end_date < day)) return; const k = norm(facSplitName(r.name)[1]); (postBy.get(k) || postBy.set(k, []).get(k)).push(r); });
+    FAC = { t: Date.now(), people, leaves, byId, overrides, vac, posts, postBy, maps };
+    return FAC;
+  }
+  const facColleges = (F) => [...new Set(F.people.map((p) => p.college).filter(Boolean))].sort(facCmpAr);
+  const facPostOf = (F, p) => (F.postBy.get(norm(p.name)) || []).filter((r) => !r.faculty || !p.college || norm(r.faculty).includes(norm(p.college).replace(/^كليه /, "")) || norm(p.college).includes(norm(r.faculty).replace(/^كليه /, "")));
+  const facStatusTxt = (F, p, day) => {
+    const L = facOnLeave(F.leaves, p.id, day).map(facLeaveTxt), P = facPostOf(F, p).map((r) => `${r.post_type}${r.end_date ? " حتى " + dm(r.end_date) : ""}`);
+    return [...L, ...P];
+  };
+  const facSel = (name, opts, cur, all) => `<select name="${name}">${all === false ? "" : `<option value="">${all || "الكل"}</option>`}${opts.map((o) => `<option ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  function facShell(tab, inner) {
+    const main = shell("#/fac", `<div class="card"><div class="emp-head"><h2>هيئة التدريس ومعاونيهم${facW() ? "" : ' <span class="badge">اطلاع فقط</span>'}</h2></div>
+      <div class="tabs no-print">${FAC_TABS.filter(([t]) => t !== "import" || facW()).map(([t, l, href]) => `<a class="tab ${t === tab ? "on" : ""}" href="${href || "#/fac?t=" + t}">${l}</a>`).join("")}</div>
+      <div id="fBox">${inner || '<div class="empty">جاري التحميل…</div>'}</div></div>`);
+    return main;
+  }
+  const facPrint = (title, pages, opt) => { const w = openDoc(title); fillDoc(w, title, pages, opt || {}); };
+  const facCss = `<style>table.d{width:100%}table.d thead{display:table-header-group}table.d tr{page-break-inside:avoid}table.d td.dv{background:#e8edf3;font-weight:bold}table.d.r{font-size:10.5pt}table.d.r td,table.d.r th{line-height:1.4;padding:2px 5px}</style>`;
+  const facNames = (F, ids) => ids.map((i) => F.byId.get(i)).filter(Boolean);
+  async function pageFac(params) {
+    if (!canFac()) { location.hash = "#/home"; return; }
+    document.title = "هيئة التدريس — نظام عمليات الموارد البشرية";
+    const tab = params.get("t") || "dash";
+    facShell(tab);
+    const box = $("#fBox");
+    let F; try { F = await facLoad(tab === "import"); } catch (err) { box.innerHTML = `<div class="msg err">${/fac_|relation|schema cache/i.test(err.message || "") ? "محتاج تحديث قاعدة البيانات: شغّل الملف 100_faculty.sql في Supabase (SQL Editor) مرة واحدة." : esc(err.message)}</div>`; return; }
+    if (!document.body.contains(box)) return;
+    const pid = params.get("p");
+    if (tab === "dir" && pid) return facPerson(box, F, +pid);
+    ({ dash: facDash, dir: facDir, councils: facCouncils, leaves: facLeaves, vac: facVac, hire: facHire, dq: facDq, import: facImport }[tab] || facDash)(box, F, params);
+  }
+
+  // ---------------- الإحصائيات
+  function facDash(box, F) {
+    const day = today(), act = F.people.filter(facActive), body = act.filter((p) => p.rank_kind !== "متفرغ"), staff = body.filter((p) => ["أستاذ", "أستاذ مساعد", "مدرس"].includes(p.rank));
+    const lv = act.map((p) => [p, facOnLeave(F.leaves, p.id, day)]).filter(([, l]) => l.length);
+    const in60 = F.leaves.filter((l) => l.end_date && l.end_date >= day && l.end_date <= iso(addD(D(day), 60)) && F.byId.get(l.person_id) && facActive(F.byId.get(l.person_id)));
+    const cards = [["إجمالي المقيّدين بالخدمة", act.length], ["أعضاء هيئة التدريس (أستاذ / مساعد / مدرس)", staff.length], ["الهيئة المعاونة (مدرس مساعد / معيد)", body.filter((p) => ["مدرس مساعد", "معيد"].includes(p.rank)).length],
+      ["متفرغون", act.filter((p) => p.rank_kind === "متفرغ").length], ["في إجازة / إعارة / ندب حاليًا", lv.length], ["تنتهي خلال 60 يومًا", in60.length], ["بدون كلية محددة", act.filter((p) => !p.college || /يحتاج تحديد/.test(p.college)).length]];
+    const recent = F.people.filter((p) => p.hire_date && p.hire_date >= iso(addD(D(day), -365)));
+    box.innerHTML = `<div class="stats">${cards.map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">
+        ${donut("حسب الوظيفة (بدون المتفرغين)", FAC_RANKS.map((r) => [r, body.filter((p) => p.rank === r).length]).filter((x) => x[1]))}
+        ${donut("النوع", countBy(body, (p) => p.gender))}
+        ${hbars("حسب الكلية (بدون المتفرغين)", countBy(body, (p) => p.college).slice(0, 25))}
+        ${hbars("الموقف الحالي: إجازات وإعارات وندب", countBy(lv.map(([p, l]) => l[0]), (l) => l.kind + " — " + l.leave_type))}
+        ${hbars("التعيينات خلال آخر 12 شهرًا (حسب الكلية)", countBy(recent, (p) => p.college).slice(0, 15), "#2e8b57")}
+      </div>
+      <p class="hint">آخر تحديث للبيانات: ${new Date(F.t).toLocaleTimeString("ar-EG")} — الأرقام هنا لهيئة التدريس فقط ومفيش علاقة بأرقام الموارد البشرية.</p>`;
+  }
+
+  // ---------------- الدليل + ملف العضو
+  function facDir(box, F, params) {
+    const q = params.get("q") || "", col = params.get("col") || "", dep = params.get("dep") || "", rk = params.get("rk") || "", st = params.get("st") || "بالخدمة";
+    const cols = facColleges(F), depts = [...new Set(F.people.filter((p) => !col || p.college === col).map((p) => p.dept).filter(Boolean))].sort(facCmpAr);
+    const day = today(), qn = norm(q);
+    let L = F.people.filter((p) => (!col || p.college === col) && (!dep || p.dept === dep) && (!rk || p.rank === rk) && (st === "الكل" || (st === "متفرغ" ? p.rank_kind === "متفرغ" : st === "بالخدمة" ? facActive(p) : (p.status || "") !== "بالخدمة"))
+      && (!qn || norm(p.name).includes(qn) || (p.nid || "").startsWith(toEn(q))));
+    L = L.sort((a, b) => facCmpAr(a.college || "ي", b.college || "ي") || facCmpAr(a.dept || "ي", b.dept || "ي") || FAC_RANKS.indexOf(a.rank) - FAC_RANKS.indexOf(b.rank) || facCmpAr(a.name, b.name));
+    const row = (p) => [facFullName(p), p.nid, p.college || "", p.dept || "", p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), dm(facSeniority(p)), facStatusTxt(F, p, day).join(" | ")];
+    const H = ["الاسم", "الرقم القومي", "الكلية", "القسم", "الوظيفة", "الأقدمية في الوظيفة", "الموقف الحالي"];
+    box.innerHTML = `<form id="dirf" class="filters" style="grid-template-columns:1.5fr 1.2fr 1.2fr 1fr 1fr auto"><label>بحث (الاسم أو الرقم القومي)<input name="q" value="${esc(q)}"></label>
+      <label>الكلية${facSel("col", cols, col)}</label><label>القسم${facSel("dep", depts, dep)}</label><label>الوظيفة${facSel("rk", FAC_RANKS, rk)}</label>
+      <label>الحالة${facSel("st", ["بالخدمة", "متفرغ", "منتهية خدمته", "الكل"], st, false)}</label><button class="btn">عرض</button></form>
+      <div class="no-print" style="margin:4px 0 10px">${fmt(L.length)} عضو — <button class="btn light" id="dx1">PDF / Word</button> <button class="btn light" id="dx2">Excel</button></div>
+      ${L.length ? `<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${L.slice(0, 300).map((p, i) => { const r = row(p);
+        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${p.id}"><b>${esc(r[0])}</b></a></td><td class="num">${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td>${esc(r[4])}</td><td class="num">${esc(r[5])}</td><td>${esc(r[6])}</td></tr>`; }).join("")}</tbody></table></div>
+      ${L.length > 300 ? `<p class="hint">معروض أول 300 بس من ${fmt(L.length)} — ضيّق البحث أو استخدم التصدير للكل.</p>` : ""}` : `<div class="empty">لا توجد نتائج.</div>`}`;
+    $("#dirf").onsubmit = (e) => { e.preventDefault(); location.hash = "#/fac?t=dir&" + new URLSearchParams(new FormData(e.target)); };
+    $("#dx1").onclick = () => facPrint("دليل هيئة التدريس", [reportPage({ key: "faculty", title: "بيان بأعضاء هيئة التدريس ومعاونيهم", sub: [col, dep, rk].filter(Boolean).join(" — ") || `حتى ${dm(today())}`, cols: H, rows: L.map(row) })], { landscape: true });
+    $("#dx2").onclick = () => downloadCsv("دليل هيئة التدريس", H, L.map(row));
+  }
+  const FAC_FIELDS = [["الاسم", "name"], ["اللقب", "title_prefix"], ["الوظيفة", "rank", "list", FAC_RANKS], ["نوع الوظيفة", "rank_kind", "select", ["عادي", "لقب علمي", "متفرغ"]], ["الدرجة المالية الفعلية", "grade", "list", FAC_RANKS],
+    ["الكلية", "college", "text"], ["القسم", "dept", "text"], ["الحالة", "status", "select", ["بالخدمة", "منتهية خدمته"]], ["تاريخ التعيين", "hire_date", "date"], ["تاريخ شغل الدرجة (الأقدمية)", "rank_date", "date"],
+    ["تاريخ اللقب العلمي", "title_date", "date"], ["تاريخ استلام العمل", "receive_date", "date"], ["تاريخ المعاش", "pension_date", "date"], ["المؤهل", "qualification"], ["سنة المؤهل", "qual_year"], ["الموبايل", "phone"],
+    ["العنوان", "address"], ["الحالة الاجتماعية", "marital"], ["العمل القائم به", "assigned_work"], ["الرقم التأميني", "insurance_no"], ["التخصص العام", "spec_general"], ["التخصص الدقيق", "spec_fine"]];
+  function facPerson(box, F, id) {
+    const p = F.byId.get(id); if (!p) { box.innerHTML = `<div class="msg err">العضو غير موجود.</div>`; return; }
+    const day = today(), L = F.leaves.filter((l) => l.person_id === id).sort((a, b) => (b.start_date || "").localeCompare(a.start_date || "")), ex = p.extra || {};
+    const kv = [["الرقم القومي", p.nid], ["الكلية", p.college], ["القسم", p.dept], ["الوظيفة", p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : "")], ["الدرجة المالية الفعلية", p.grade], ["الحالة", p.status],
+      ["تاريخ التعيين", dm(p.hire_date)], ["تاريخ شغل الدرجة (الأقدمية)", dm(p.rank_date)], ["تاريخ اللقب العلمي", dm(p.title_date)], ["تاريخ استلام العمل", dm(p.receive_date)], ["تاريخ الميلاد", dm(p.birth_date)], ["محل الميلاد", p.birth_place],
+      ["النوع", p.gender], ["تاريخ المعاش", dm(p.pension_date)], ["المؤهل", [p.qualification, p.qual_year].filter(Boolean).join(" — ")], ["التخصص", [p.spec_general, p.spec_fine].filter(Boolean).join(" — ")], ["العمل القائم به", p.assigned_work],
+      ["الموبايل", p.phone], ["العنوان", p.address], ["الرقم التأميني", p.insurance_no], ["الموقف من التجنيد", p.military], ["الدكتوراه", ex.phd], ["الماجستير", ex.master], ["عنوان الرسالة", ex.thesis], ["الموقف الحالي", facStatusTxt(F, p, day).join(" | ")]];
+    box.innerHTML = `<p class="no-print"><a href="#/fac?t=dir">→ الدليل</a></p><div class="card"><div class="emp-head"><h2>${esc(facFullName(p))}</h2><span class="no-print">
+      <a class="btn light" href="#/docs?f=1&t=afada&e=${p.id}">إفادة</a> <a class="btn light" href="#/docs?f=1&t=disclosure&e=${p.id}">بيان الحالة الوظيفية</a>
+      ${facW() ? `<a class="btn light" href="#/fac?t=leaves&add=${p.id}">+ إجازة / إعارة / ندب</a> <button class="btn" id="pEdit">تعديل</button>` : ""}</span></div><div id="pForm"></div>
+      <table class="st kv" style="width:100%">${kv.filter(([, v]) => v).reduce((rows, x, i) => { if (i % 2 === 0) rows.push([x]); else rows[rows.length - 1].push(x); return rows; }, [])
+        .map((r) => `<tr>${r.map(([l, v]) => `<th>${l}</th><td>${esc(v)}</td>`).join("")}${r.length < 2 ? "<th></th><td></td>" : ""}</tr>`).join("")}</table></div>
+      <div class="card"><h3>الإجازات والإعارات والانتدابات</h3>${L.length ? `<div class="table-wrap"><table><thead><tr><th>النوع</th><th>التفصيل</th><th>الجهة</th><th>من</th><th>إلى</th><th>القرار</th><th>المصدر</th></tr></thead><tbody>
+        ${L.map((l) => `<tr><td>${esc(l.kind)}</td><td>${esc(l.leave_type)}${l.direction ? ` <span class="hint">(${esc(l.direction)})</span>` : ""}</td><td>${esc(l.destination || "")}</td><td class="num">${dm(l.start_date)}</td><td class="num">${dm(l.end_date) || "—"}</td><td>${esc([l.decision_no, dm(l.decision_date)].filter(Boolean).join(" — "))}</td><td class="hint">${esc(l.source || "")}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">لا يوجد.</div>`}</div>`;
+    if (facW()) $("#pEdit").onclick = () => {
+      const f = $("#pForm"); f.innerHTML = `<form id="pef" class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">تعديل البيانات</h3><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        ${FAC_FIELDS.map(([l, k, t, o]) => `<label>${l}${t === "select" ? `<select name="${k}">${o.map((x) => `<option ${p[k] === x ? "selected" : ""}>${x}</option>`).join("")}</select>` : `<input name="${k}" ${t === "date" ? 'type="date"' : ""} value="${esc(p[k] ?? "")}" ${t === "list" ? 'list="fl_' + k + '"' : ""}>${t === "list" ? `<datalist id="fl_${k}">${o.map((x) => `<option value="${x}">`).join("")}</datalist>` : ""}`}</label>`).join("")}</div>
+        <p class="hint">الرقم القومي أساس: تاريخ الميلاد والنوع ومحافظة الميلاد بتتاخد منه. التعديل بيغيّر الخانات اللي اتغيرت بس.</p><button class="btn">حفظ</button> <button type="button" class="btn light" id="pEc">إلغاء</button> <span id="pEm"></span></form>`;
+      $("#pEc").onclick = () => { f.innerHTML = ""; };
+      $("#pef").onsubmit = async (e) => { e.preventDefault(); const rec = {};
+        FAC_FIELDS.forEach(([, k, t]) => { let v = toEn(e.target[k].value).trim(); if (k === "name") v = e.target[k].value.trim(); if (v === "") v = null; if (t === "date" && v && !facDate(v)) v = p[k]; if ((p[k] ?? null) !== v) rec[k] = v; });
+        if (rec.name === null) { $("#pEm").textContent = "الاسم مطلوب."; return; }
+        if (!Object.keys(rec).length) { f.innerHTML = ""; return; }
+        rec.updated_at = new Date().toISOString(); const { error } = await sb.from("fac_people").update(rec).eq("id", id);
+        if (error) { $("#pEm").innerHTML = `<span style="color:#b42318">تعذّر الحفظ: ${esc(error.message)}</span>`; return; } FAC = null; route(); };
+    };
+  }
+
+  // ---------------- مجالس الكليات
+  function facCouncilPage(F, college, groups, o) {
+    const day = today();
+    const sections = groups.map(([rk, label]) => {
+      const L = facCouncilSort(F.people.filter((p) => facActive(p) && p.college === college && facTitleRank(p) === rk && (o.emeritus || p.rank_kind !== "متفرغ")), o.order);
+      if (!L.length) return "";
+      let n = 0, last = null; const rows = L.map((p) => { let dv = ""; if (o.order !== "hire" && o.order !== "name" && (p.dept || "") !== last) { last = p.dept || ""; dv = `<tr><td class="dv" colspan="6">${esc(last || "(بدون قسم محدد)")}</td></tr>`; }
+        return dv + `<tr><td>${++n}</td><td>${esc(facFullName(p))}</td><td>${esc(p.dept || "—")}</td><td>${dm(facSeniority(p))}</td><td>${esc(p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""))}</td><td>${esc(facStatusTxt(F, p, day).join(" | "))}</td></tr>`; }).join("");
+      return `<h4 style="margin:10px 0 4px">${label} <span class="hint">(${L.length})</span></h4><table class="d r"><thead><tr><th style="width:5%">م</th><th style="width:30%">الاسم</th><th style="width:19%">القسم العلمي</th><th style="width:12%">الأقدمية في الوظيفة</th><th style="width:13%">الوظيفة</th><th style="width:21%">الموقف (إجازة / منصب ونهايته)</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }).join("");
+    return sections ? { college, html: `<div class="pg">${facCss}${letterhead("faculty")}<p class="t">${esc(college)}</p><p class="c">بيان بأعضاء مجلس الكلية مرتبين بالأقدمية في الوظيفة الحالية داخل كل قسم — حتى ${dm(day)}</p>${sections}${signs(signOf("report"))}</div>` } : null;
+  }
+  function facCouncils(box, F, params) {
+    const col = params.get("col") || "", grp = params.get("g") || "all", ord = params.get("o") || "sen", em = params.get("em") === "1";
+    const cols = facColleges(F), groups = grp === "all" ? FAC_GROUPS : FAC_GROUPS.filter(([r]) => r === grp), list = col ? [col] : cols;
+    const pages = list.map((c) => facCouncilPage(F, c, groups, { order: ord, emeritus: em })).filter(Boolean);
+    box.innerHTML = `<form id="cof" class="filters" style="grid-template-columns:2fr 1.3fr 1.5fr auto auto"><label>الكلية<select name="col"><option value="">كل الكليات (كل كلية في صفحة)</option>${cols.map((c) => `<option ${c === col ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <label>الفئة<select name="g"><option value="all" ${grp === "all" ? "selected" : ""}>الأساتذة + المساعدون + المدرسون</option>${FAC_GROUPS.map(([r, l]) => `<option value="${r}" ${r === grp ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>الترتيب داخل القسم<select name="o"><option value="sen" ${ord === "sen" ? "selected" : ""}>الأقدمية في الوظيفة الحالية</option><option value="hire" ${ord === "hire" ? "selected" : ""}>تاريخ التعيين (بدون تقسيم بالأقسام)</option><option value="name" ${ord === "name" ? "selected" : ""}>أبجديًا (بدون تقسيم بالأقسام)</option></select></label>
+      <label style="align-self:end"><input type="checkbox" name="em" value="1" ${em ? "checked" : ""} style="width:auto"> إدراج المتفرغين</label><button class="btn">عرض</button></form>
+      <div class="no-print" style="margin:4px 0 10px">${pages.length} كلية — <button class="btn gold" id="cop">طباعة / PDF / Word</button> <button class="btn light" id="cox">Excel</button></div>
+      ${pages.length ? pages.map((p) => p.html.replace('class="pg"', 'class="card" style="padding:14px"').replace(/<table class="lh">[\s\S]*?<\/table><hr>/, "")).join("") : `<div class="empty">لا توجد بيانات لهذه الاختيارات.</div>`}`;
+    $("#cof").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(new FormData(e.target)); location.hash = "#/fac?t=councils&" + u; };
+    $("#cop").onclick = () => pages.length && facPrint("مجالس الكليات" + (col ? " — " + col : ""), pages.map((p) => p.html));
+    $("#cox").onclick = () => { const rows = []; pages.forEach(({ college }) => groups.forEach(([rk, label]) => { let n = 0; facCouncilSort(F.people.filter((p) => facActive(p) && p.college === college && facTitleRank(p) === rk && (em || p.rank_kind !== "متفرغ")), ord)
+        .forEach((p) => rows.push([college, label, ++n, facFullName(p), p.dept || "", dm(facSeniority(p)), p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), facStatusTxt(F, p, today()).join(" | ")])); }));
+      downloadCsv("مجالس الكليات", ["الكلية", "الفئة", "م", "الاسم", "القسم العلمي", "الأقدمية في الوظيفة", "الوظيفة", "الموقف"], rows); };
+  }
+
+  // ---------------- الإجازات والإعارات والانتدابات
+  function facPicker(F, inp, sel, onPick) {
+    inp.oninput = () => { const q = toEn(inp.value).trim(), qn = norm(q); if (q.length < 2) { sel.style.display = "none"; return; }
+      const L = F.people.filter((p) => norm(p.name).includes(qn) || p.nid.startsWith(q)).slice(0, 12); sel._d = L;
+      sel.innerHTML = L.map((p, i) => `<option value="${i}">${esc(facFullName(p))} — ${esc(p.nid)} — ${esc(p.college || "")}</option>`).join(""); sel.style.display = L.length ? "" : "none"; };
+    sel.onchange = () => { const p = sel._d[+sel.value]; inp.value = `${facFullName(p)} — ${p.nid}`; sel.style.display = "none"; onPick(p); };
+  }
+  function facLeaveForm(F, row, pre, host, done) {
+    let pick = row ? F.byId.get(row.person_id) : pre || null; const v = (k) => esc(row ? row[k] ?? "" : "");
+    const types = [...new Set(F.leaves.map((l) => l.leave_type))].sort(facCmpAr);
+    host.innerHTML = `<form id="lvf" class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">${row ? "تعديل" : "تسجيل"} إجازة / إعارة / ندب</h3><div id="lvm"></div>
+      <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        <label style="grid-column:1/-1">العضو (الاسم أو الرقم القومي)<input id="lvq" autocomplete="off" ${row ? "disabled" : "required"} value="${pick ? esc(facFullName(pick) + " — " + pick.nid) : ""}"><select id="lvs" size="5" style="display:none"></select></label>
+        <label>النوع<select name="kind">${FAC_KINDS.map((k) => `<option ${row && row.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>التفصيل (نوع الإجازة…)<input name="leave_type" list="lvt" required value="${v("leave_type")}"><datalist id="lvt">${types.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></label>
+        <label>الاتجاه (للإعارة والندب)<select name="direction">${["", "بالداخل", "بالخارج"].map((k) => `<option value="${k}" ${row && (row.direction || "") === k ? "selected" : ""}>${k || "—"}</option>`).join("")}</select></label>
+        <label>الجهة / الدولة<input name="destination" value="${v("destination")}"></label>
+        <label>من<input type="date" name="start_date" required value="${v("start_date")}"></label><label>إلى<input type="date" name="end_date" value="${v("end_date")}"></label>
+        <label>رقم القرار<input name="decision_no" value="${v("decision_no")}"></label><label>تاريخ القرار<input type="date" name="decision_date" value="${v("decision_date")}"></label>
+        <label style="grid-column:1/-1">ملاحظات<input name="notes" value="${v("notes")}"></label></div>
+      <button class="btn">حفظ</button> <button type="button" class="btn light" id="lvc">إلغاء</button>${row ? ` <button type="button" class="btn light" id="lva">حذف (أرشفة)</button>` : ""}</form>`;
+    if (!row) facPicker(F, $("#lvq"), $("#lvs"), (p) => { pick = p; });
+    $("#lvc").onclick = () => { host.innerHTML = ""; };
+    if (row) $("#lva").onclick = async () => { if (!confirm("أرشفة السجل ده؟")) return; await sb.from("fac_leaves").update({ archived: true }).eq("id", row.id); FAC = null; done(); };
+    $("#lvf").onsubmit = async (e) => { e.preventDefault(); if (!pick) { $("#lvm").innerHTML = `<div class="msg err">اختار العضو من القائمة.</div>`; return; }
+      const f = e.target, rec = {}; ["kind", "leave_type", "direction", "destination", "start_date", "end_date", "decision_no", "decision_date", "notes"].forEach((k) => { const x = f[k].value.trim(); rec[k] = x === "" ? null : x; });
+      ["start_date", "end_date", "decision_date"].forEach((k) => { if (rec[k] && !facDate(rec[k])) rec[k] = null; });
+      if (rec.start_date && rec.end_date && rec.end_date < rec.start_date) { $("#lvm").innerHTML = `<div class="msg err">تاريخ النهاية قبل البداية.</div>`; return; }
+      rec.updated_at = new Date().toISOString();
+      const res = row ? await sb.from("fac_leaves").update(rec).eq("id", row.id) : await sb.from("fac_leaves").insert(Object.assign(rec, { person_id: pick.id, source: "يدوي" }));
+      if (res.error) { $("#lvm").innerHTML = `<div class="msg err">تعذّر الحفظ: ${esc(res.error.message)}</div>`; return; } FAC = null; done(); };
+  }
+  function facLeaves(box, F, params) {
+    const day = today(), q = params.get("q") || "", kind = params.get("k") || "", typ = params.get("ty") || "", dir = params.get("d") || "", col = params.get("col") || "", dst = params.get("dst") || "",
+      from = params.get("f") || "", to = params.get("to") || "", now = params.get("now") === "1";
+    const types = [...new Set(F.leaves.map((l) => l.leave_type))].sort(facCmpAr), qn = norm(q), dn = norm(dst);
+    let L = F.leaves.filter((l) => { const p = F.byId.get(l.person_id); if (!p || !facActive(p)) return false;
+      return (!kind || l.kind === kind) && (!typ || l.leave_type === typ) && (!dir || l.direction === dir) && (!col || p.college === col) && (!qn || norm(p.name).includes(qn) || p.nid.startsWith(toEn(q)))
+        && (!dn || norm(`${l.destination || ""} ${l.leave_type}`).includes(dn)) && (!now || (l.start_date && l.start_date <= day && (!l.end_date || l.end_date >= day)))
+        && (!from || !l.end_date || l.end_date >= from) && (!to || (l.start_date && l.start_date <= to)); });
+    L.sort((a, b) => (a.end_date || "9999").localeCompare(b.end_date || "9999"));
+    const H = ["الاسم", "الكلية", "القسم", "الوظيفة", "النوع", "التفصيل", "الاتجاه", "الجهة / الدولة", "من", "إلى", "المتبقي (يوم)", "القرار"];
+    const row = (l) => { const p = F.byId.get(l.person_id), rem = l.end_date ? Math.round((D(l.end_date) - D(day)) / 864e5) : ""; return [facFullName(p), p.college || "", p.dept || "", p.rank, l.kind, l.leave_type, l.direction || "", l.destination || "", dm(l.start_date), dm(l.end_date), rem, [l.decision_no, dm(l.decision_date)].filter(Boolean).join(" — ")]; };
+    const cnt = countBy(L, (l) => l.kind + " — " + l.leave_type).slice(0, 12);
+    box.innerHTML = `${facW() ? `<div class="no-print" style="margin-bottom:8px"><button class="btn gold" id="lvAdd">+ تسجيل إجازة / إعارة / ندب</button></div>` : ""}<div id="lvForm"></div>
+      <form id="lvfl" class="filters" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><label>بحث بالاسم / الرقم القومي<input name="q" value="${esc(q)}"></label><label>النوع${facSel("k", FAC_KINDS, kind)}</label>
+        <label>التفصيل${facSel("ty", types, typ)}</label><label>الاتجاه${facSel("d", ["بالداخل", "بالخارج"], dir)}</label><label>الكلية${facSel("col", facColleges(F), col)}</label>
+        <label>الجهة / الدولة (جزء من الاسم)<input name="dst" value="${esc(dst)}"></label><label>الفترة من<input type="date" name="f" value="${esc(from)}"></label><label>إلى<input type="date" name="to" value="${esc(to)}"></label>
+        <label style="align-self:end"><input type="checkbox" name="now" value="1" ${now ? "checked" : ""} style="width:auto"> ساري اليوم فقط</label><button class="btn" style="align-self:end">عرض</button></form>
+      <div class="no-print" style="margin:6px 0 10px">${fmt(L.length)} سجل — <button class="btn light" id="lx1">PDF / Word</button> <button class="btn light" id="lx2">Excel</button></div>
+      ${cnt.length ? hbars("ملخص النتائج", cnt) : ""}
+      ${L.length ? `<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>${L.slice(0, 400).map((l, i) => { const r = row(l);
+        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${l.person_id}"><b>${esc(r[0])}</b></a></td>${r.slice(1).map((x, j) => `<td ${j >= 7 ? 'class="num"' : ""}>${esc(x)}</td>`).join("")}<td class="no-print">${facW() ? `<button class="btn light sm" data-le="${l.id}">تعديل</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>${L.length > 400 ? `<p class="hint">معروض أول 400 من ${fmt(L.length)} — التصدير بيشمل الكل.</p>` : ""}` : `<div class="empty">لا توجد سجلات.</div>`}`;
+    $("#lvfl").onsubmit = (e) => { e.preventDefault(); location.hash = "#/fac?t=leaves&" + new URLSearchParams(new FormData(e.target)); };
+    const sub = [kind, typ, dir, col, dst && "جهة: " + dst, from && "من " + dm(from), to && "إلى " + dm(to), now && "ساري اليوم"].filter(Boolean).join(" — ");
+    $("#lx1").onclick = () => facPrint("بيان الإجازات والإعارات والانتدابات", [reportPage({ key: "faculty", title: "بيان الإجازات والإعارات والانتدابات — هيئة التدريس", sub: sub || `حتى ${dm(day)}`, cols: H, rows: L.map(row) })], { landscape: true });
+    $("#lx2").onclick = () => downloadCsv("إجازات وإعارات وانتدابات هيئة التدريس", H, L.map(row));
+    if (facW()) { $("#lvAdd").onclick = () => facLeaveForm(F, null, null, $("#lvForm"), () => route());
+      box.querySelectorAll("[data-le]").forEach((b) => { b.onclick = () => facLeaveForm(F, F.leaves.find((x) => x.id === +b.dataset.le), null, $("#lvForm"), () => route()); });
+      const add = params.get("add"); if (add && F.byId.get(+add)) facLeaveForm(F, null, F.byId.get(+add), $("#lvForm"), () => { location.hash = "#/fac?t=leaves"; route(); }); }
+  }
+
+  // ---------------- الوظائف: المقرر / الممول / الشاغل / الخالي
+  function facVac(box, F, params) {
+    const col = params.get("col") || "", cols = facColleges(F), occ = new Map(), vk = (c, d, r) => `${c}||${d || ""}||${r}`;
+    F.people.filter((p) => facActive(p) && p.rank_kind !== "متفرغ" && p.college && facGradeRank(p)).forEach((p) => { const k = vk(p.college, p.dept, facGradeRank(p)); occ.set(k, (occ.get(k) || 0) + 1); });
+    const vac = new Map(F.vac.map((v) => [vk(v.college, v.dept, v.rank), v])), keys = new Set([...occ.keys(), ...vac.keys()]);
+    let rows = [...keys].map((k) => { const [c, d, r] = k.split("||"), v = vac.get(k); return { college: c, dept: d, rank: r, occ: occ.get(k) || 0, approved: v ? v.approved : 0, funded: v ? v.funded : 0 }; })
+      .sort((a, b) => facCmpAr(a.college, b.college) || facCmpAr(a.dept || "ي", b.dept || "ي") || FAC_RANKS.indexOf(a.rank) - FAC_RANKS.indexOf(b.rank));
+    const view = col ? rows.filter((r) => r.college === col) : rows;
+    const tot = (L) => L.reduce((s, r) => ({ occ: s.occ + r.occ, approved: s.approved + r.approved, funded: s.funded + r.funded, vac: s.vac + Math.max(0, r.approved - r.occ), vacF: s.vacF + Math.max(0, r.funded - r.occ) }), { occ: 0, approved: 0, funded: 0, vac: 0, vacF: 0 });
+    const T = tot(view);
+    const sumRows = col ? [] : cols.map((c) => { const t = tot(rows.filter((r) => r.college === c)); return [c, t.approved, t.funded, t.occ, t.vac, t.vacF]; });
+    const H = ["الكلية", "القسم", "الوظيفة", "المقرر", "الممول", "الشاغل", "الخالي (مقرر − شاغل)", "خالي ممول (ممول − شاغل)"];
+    const out = (L) => L.map((r) => [r.college, r.dept, r.rank, r.approved, r.funded, r.occ, Math.max(0, r.approved - r.occ), Math.max(0, r.funded - r.occ)]);
+    box.innerHTML = `<form id="vcf" class="filters" style="grid-template-columns:2fr auto"><label>الكلية<select name="col"><option value="">كل الكليات (ملخص)</option>${cols.map((c) => `<option ${c === col ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label><button class="btn">عرض</button></form>
+      <div class="stats">${[["المقرر", T.approved], ["الممول", T.funded], ["الشاغل", T.occ], ["الخالي (مقرر − شاغل)", T.vac], ["خالي ممول", T.vacF]].map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
+      <p class="hint">الشاغل بيتحسب تلقائيًا من بيانات الأعضاء بالخدمة (بالدرجة المالية الفعلية، بدون المتفرغين). المقرر والممول بتكتبهم أنت${facW() ? " وبعدين «حفظ»" : ""}.</p>
+      <div class="no-print" style="margin:4px 0 10px"><button class="btn light" id="vx1">PDF / Word</button> <button class="btn light" id="vx2">Excel</button></div>
+      ${col ? `<form id="vsf"><div class="table-wrap"><table class="ptbl"><thead><tr><th>القسم</th><th>الوظيفة</th><th>المقرر</th><th>الممول</th><th>الشاغل</th><th>الخالي</th><th>خالي ممول</th></tr></thead><tbody>
+        ${view.map((r, i) => `<tr><td>${esc(r.dept || "—")}</td><td>${esc(r.rank)}</td><td><input type="number" min="0" name="a${i}" value="${r.approved}" style="width:70px" ${facW() ? "" : "disabled"}></td><td><input type="number" min="0" name="f${i}" value="${r.funded}" style="width:70px" ${facW() ? "" : "disabled"}></td>
+          <td class="num"><b>${r.occ}</b></td><td class="num" style="${r.approved < r.occ ? "color:#b42318" : ""}">${Math.max(0, r.approved - r.occ)}${r.approved < r.occ ? " ⚠" : ""}</td><td class="num">${Math.max(0, r.funded - r.occ)}</td></tr>`).join("")}</tbody></table></div>
+        ${facW() ? `<p><button class="btn">حفظ الأرقام</button> <span id="vsm"></span></p>` : ""}</form>`
+      : `<div class="table-wrap"><table class="ptbl"><thead><tr><th>الكلية</th><th>المقرر</th><th>الممول</th><th>الشاغل</th><th>الخالي</th><th>خالي ممول</th></tr></thead><tbody>${sumRows.map((r) => `<tr><td><a href="#/fac?t=vac&col=${encodeURIComponent(r[0])}">${esc(r[0])}</a></td>${r.slice(1).map((x) => `<td class="num">${fmt(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`}`;
+    $("#vcf").onsubmit = (e) => { e.preventDefault(); location.hash = "#/fac?t=vac&" + new URLSearchParams(new FormData(e.target)); };
+    $("#vx1").onclick = () => facPrint("الوظائف المقررة والممولة والخالية", [reportPage({ key: "faculty", title: "الوظائف المقررة والممولة والخالية — هيئة التدريس", sub: col || `حتى ${dm(today())}`, cols: H, rows: out(view) })], { landscape: true });
+    $("#vx2").onclick = () => downloadCsv("وظائف هيئة التدريس", H, out(view));
+    if (col && facW()) $("#vsf").onsubmit = async (e) => { e.preventDefault(); const f = e.target, recs = [];
+      view.forEach((r, i) => { const a = Math.max(0, +f["a" + i].value || 0), fu = Math.max(0, +f["f" + i].value || 0); if (a !== r.approved || fu !== r.funded) recs.push({ college: r.college, dept: r.dept || "", rank: r.rank, approved: a, funded: fu, updated_at: new Date().toISOString() }); });
+      if (!recs.length) { $("#vsm").textContent = "مفيش تغيير."; return; }
+      const { error } = await sb.from("fac_vacancies").upsert(recs, { onConflict: "college,dept,rank" });
+      if (error) { $("#vsm").innerHTML = `<span style="color:#b42318">تعذّر الحفظ: ${esc(error.message)}</span>`; return; } FAC = null; $("#vsm").textContent = `تم حفظ ${recs.length} صف ✓`; setTimeout(route, 700); };
+  }
+
+  // ---------------- التعيينات الجديدة
+  function facHire(box, F, params) {
+    const yr = params.get("y") || String(new Date().getFullYear()), L = F.people.filter((p) => p.hire_date && p.hire_date.startsWith(yr)).sort((a, b) => (b.hire_date || "").localeCompare(a.hire_date || ""));
+    const yrs = [...new Set(F.people.map((p) => (p.hire_date || "").slice(0, 4)).filter(Boolean))].sort().reverse(), cols = facColleges(F), depts = [...new Set(F.people.map((p) => p.dept).filter(Boolean))].sort(facCmpAr);
+    const H = ["الاسم", "الكلية", "القسم", "الوظيفة", "تاريخ التعيين", "الرقم القومي"], row = (p) => [facFullName(p), p.college || "", p.dept || "", p.rank, dm(p.hire_date), p.nid];
+    box.innerHTML = `${facW() ? `<div class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">تسجيل تعيين جديد</h3><div id="hm"></div><form id="hf"><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+        <label>الرقم القومي<input name="nid" class="ltr" inputmode="numeric" maxlength="14" required></label><label>اللقب (أ.د / د …)<input name="title_prefix"></label><label style="grid-column:span 2">الاسم<input name="name" required></label>
+        <label>الوظيفة<input name="rank" list="hrk" required value="معيد"><datalist id="hrk">${FAC_RANKS.map((r) => `<option value="${r}">`).join("")}</datalist></label>
+        <label>الكلية<input name="college" list="hcl" required><datalist id="hcl">${cols.map((r) => `<option value="${esc(r)}">`).join("")}</datalist></label><label>القسم<input name="dept" list="hdp"><datalist id="hdp">${depts.map((r) => `<option value="${esc(r)}">`).join("")}</datalist></label>
+        <label>تاريخ التعيين<input type="date" name="hire_date" required></label><label>تاريخ استلام العمل<input type="date" name="receive_date"></label><label>تاريخ شغل الدرجة (يتساوى مع التعيين لو فاضي)<input type="date" name="rank_date"></label>
+        <label>المؤهل<input name="qualification"></label><label>سنة المؤهل<input name="qual_year"></label><label>الموبايل<input name="phone"></label><label style="grid-column:span 2">العنوان<input name="address"></label></div>
+        <p class="hint">تاريخ الميلاد والنوع ومحافظة الميلاد بيتاخدوا من الرقم القومي لوحدهم.</p><button class="btn">حفظ التعيين</button></form></div>` : ""}
+      <form id="hyf" class="filters" style="grid-template-columns:1fr auto"><label>سنة التعيين${facSel("y", yrs, yr, false)}</label><button class="btn">عرض</button></form>
+      <div class="no-print" style="margin:6px 0 10px">${fmt(L.length)} تعيين في ${esc(yr)} — <button class="btn light" id="hx1">PDF / Word</button> <button class="btn light" id="hx2">Excel</button></div>
+      ${L.length ? `<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${L.slice(0, 400).map((p, i) => `<tr><td>${i + 1}</td>${row(p).map((x, j) => `<td>${j === 0 ? `<a href="#/fac?t=dir&p=${p.id}">${esc(x)}</a>` : esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">لا توجد تعيينات.</div>`}`;
+    $("#hyf").onsubmit = (e) => { e.preventDefault(); location.hash = "#/fac?t=hire&" + new URLSearchParams(new FormData(e.target)); };
+    $("#hx1").onclick = () => facPrint("التعيينات الجديدة", [reportPage({ key: "faculty", title: `التعيينات الجديدة بهيئة التدريس — ${yr}`, cols: H, rows: L.map(row) })], { landscape: true });
+    $("#hx2").onclick = () => downloadCsv("تعيينات هيئة التدريس " + yr, H, L.map(row));
+    if (!facW()) return;
+    const f = $("#hf"); f.nid.oninput = () => { f.nid.value = toEn(f.nid.value).replace(/\D/g, ""); };
+    f.onsubmit = async (e) => { e.preventDefault(); const nid = toEn(f.nid.value).trim(), m = $("#hm");
+      if (!/^[23]\d{13}$/.test(nid)) { m.innerHTML = `<div class="msg err">الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3.</div>`; return; }
+      const dup = F.people.find((p) => p.nid === nid); if (dup) { m.innerHTML = `<div class="msg err">الرقم القومي ده موجود بالفعل: <a href="#/fac?t=dir&p=${dup.id}">${esc(facFullName(dup))}</a></div>`; return; }
+      const rec = { nid, name: f.name.value.trim(), title_prefix: f.title_prefix.value.trim() || null, rank: f.rank.value.trim(), rank_kind: "عادي", grade: f.rank.value.trim(), college: f.college.value.trim(), dept: f.dept.value.trim() || null,
+        hire_date: facDate(f.hire_date.value), receive_date: facDate(f.receive_date.value), rank_date: facDate(f.rank_date.value) || facDate(f.hire_date.value), qualification: f.qualification.value.trim() || null, qual_year: f.qual_year.value.trim() || null,
+        phone: toEn(f.phone.value).trim() || null, address: f.address.value.trim() || null, status: "بالخدمة", source: "إدخال يدوي", extra: {} };
+      const y = (nid[0] === "2" ? 1900 : 2000) + +nid.slice(1, 3); rec.birth_date = facDate(`${y}-${nid.slice(3, 5)}-${nid.slice(5, 7)}`); rec.gender = +nid[12] % 2 ? "ذكر" : "أنثى"; rec.governorate = NID_GOV[nid.slice(7, 9)] || null;
+      const { error } = await sb.from("fac_people").insert(rec); if (error) { m.innerHTML = `<div class="msg err">تعذّر الحفظ: ${esc(error.message)}</div>`; return; }
+      FAC = null; m.innerHTML = `<div class="msg ok">تم تسجيل التعيين.</div>`; f.reset(); setTimeout(route, 700); };
+  }
+
+  // ---------------- جودة البيانات
+  function facChecks(F) {
+    const day = today(), act = F.people.filter(facActive), noCol = (p) => !p.college || /يحتاج تحديد/.test(p.college);
+    return [
+      ["بدون كلية محددة", act.filter(noCol), (p) => p.entity_raw || ""], ["بدون قسم علمي", act.filter((p) => p.college && !noCol(p) && !p.dept && p.rank_kind !== "متفرغ"), (p) => p.college],
+      ["وظيفة غير محددة أو غير أكاديمية", act.filter((p) => !FAC_RANKS.includes(p.rank) && !/زميل|استشاري/.test(p.rank || "")), (p) => p.rank || "بدون وظيفة"],
+      ["بدون تاريخ شغل الدرجة (الأقدمية)", act.filter((p) => !p.rank_date && p.rank_kind !== "متفرغ"), (p) => p.rank],
+      ["بدون تاريخ تعيين", act.filter((p) => !p.hire_date), (p) => p.rank],
+      ["تاريخ شغل الدرجة قبل تاريخ التعيين", act.filter((p) => p.rank_date && p.hire_date && p.rank_date < p.hire_date), (p) => `${dm(p.rank_date)} < ${dm(p.hire_date)}`],
+      ["تاريخ الميلاد لا يطابق الرقم القومي", act.filter((p) => { const n = p.nid; if (!/^[23]\d{13}$/.test(n)) return true; const y = (n[0] === "2" ? 1900 : 2000) + +n.slice(1, 3); return p.birth_date !== facDate(`${y}-${n.slice(3, 5)}-${n.slice(5, 7)}`); }), (p) => dm(p.birth_date)],
+      ["تجاوز تاريخ المعاش ولسه «بالخدمة» (غير متفرغ)", act.filter((p) => p.rank_kind === "عادي" && p.pension_date && p.pension_date < day), (p) => dm(p.pension_date)],
+      ["إجازة/إعارة/ندب بدون تاريخ نهاية", F.leaves.filter((l) => !l.end_date && F.byId.get(l.person_id) && facActive(F.byId.get(l.person_id))).map((l) => F.byId.get(l.person_id)), (p) => p.college || ""],
+      ["بدون رقم موبايل", act.filter((p) => !p.phone), (p) => p.college || ""], ["بدون مؤهل مسجل", act.filter((p) => !p.qualification), (p) => p.college || ""]];
+  }
+  function facDq(box, F, params) {
+    const checks = facChecks(F), sel = +(params.get("c") ?? -1), mapRows = countBy(F.people.filter((p) => facActive(p) && !p.college && p.dept), (p) => p.dept).filter(([k]) => k !== "غير محدد");
+    const cols = facColleges(F).filter((c) => !/يحتاج تحديد/.test(c));
+    let detail = "";
+    if (sel >= 0 && checks[sel]) { const [l, L, info] = checks[sel]; const H = ["الاسم", "الكلية", "القسم", "الوظيفة", "التفصيل"], row = (p) => [facFullName(p), p.college || "", p.dept || "", p.rank, info(p)];
+      detail = `<div class="card"><div class="emp-head"><h3>${esc(l)} <span class="badge">${L.length}</span></h3><span class="no-print"><button class="btn light" id="qx">Excel</button></span></div><div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>
+        ${L.slice(0, 300).map((p, i) => `<tr><td>${i + 1}</td>${row(p).map((x, j) => `<td>${j === 0 ? `<a href="#/fac?t=dir&p=${p.id}">${esc(x)}</a>` : esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${L.length > 300 ? `<p class="hint">أول 300 من ${L.length}.</p>` : ""}</div>`; box._ex = [l, H, L.map(row)]; }
+    box.innerHTML = `<div class="stats">${checks.map(([l, L], i) => `<a class="stat" href="#/fac?t=dq&c=${i}" style="${L.length ? "" : "opacity:.55"}"><b>${fmt(L.length)}</b><span>${l}</span></a>`).join("")}</div>${detail}
+      ${facW() && mapRows.length ? `<div class="card"><h3>أقسام من غير كلية <span class="badge">${mapRows.length}</span></h3><p class="hint">اكتب الكلية لكل قسم (أو سيبه فاضي)، اضغط «معاينة»، وبعدها «تطبيق» مرة واحدة. بيتعبّى بس لمن كليته فاضية، ومش بيغيّر أي كلية متسجلة، والاختيار بيتحفظ لاستيراد الفاروق الجاي.</p>
+        <form id="dmf"><div class="table-wrap"><table class="ptbl"><thead><tr><th>القسم</th><th>عدد الأعضاء</th><th>الكلية</th></tr></thead><tbody>${mapRows.map(([d, n], i) => `<tr><td>${esc(d)}</td><td class="num">${n}</td><td><input name="c${i}" list="dml" style="width:100%"></td></tr>`).join("")}</tbody></table></div>
+        <datalist id="dml">${cols.map((c) => `<option value="${esc(c)}">`).join("")}</datalist><p><button class="btn light" type="button" id="dmp">معاينة</button> <button class="btn gold" id="dma" disabled>تطبيق</button> <span id="dmm"></span></p></form></div>` : ""}`;
+    if (box._ex) $("#qx").onclick = () => downloadCsv("جودة بيانات هيئة التدريس — " + box._ex[0], box._ex[1], box._ex[2]);
+    const f = $("#dmf"); if (!f) return; let plan = [];
+    $("#dmp").onclick = () => { plan = mapRows.map(([d, n], i) => [d, n, f["c" + i].value.trim()]).filter((x) => x[2]); $("#dmm").innerHTML = plan.length ? `هيتعبّى ${fmt(plan.reduce((s, x) => s + x[1], 0))} عضو في ${plan.length} قسم.` : "مفيش حاجة مكتوبة."; $("#dma").disabled = !plan.length; };
+    f.onsubmit = async (e) => { e.preventDefault(); if (!plan.length) return; $("#dma").disabled = true; let done = 0;
+      const mp = plan.map(([d, , c]) => ({ dept_key: norm(d), dept: d, college: c, updated_at: new Date().toISOString() })); const r1 = await sb.from("fac_dept_map").upsert(mp, { onConflict: "dept_key" });
+      if (r1.error) { $("#dmm").innerHTML = `<span style="color:#b42318">${esc(r1.error.message)}</span>`; return; }
+      const undo = [];
+      for (const [d, , c] of plan) { const ids = F.people.filter((p) => !p.college && p.dept === d).map((p) => p.id); for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.from("fac_people").update({ college: c, updated_at: new Date().toISOString() }).in("id", ids.slice(i, i + 200)).is("college", null); if (error) { $("#dmm").innerHTML = `<span style="color:#b42318">${esc(error.message)}</span>`; return; } } undo.push(...ids); done += ids.length; }
+      try { localStorage.setItem("fac_last_map", JSON.stringify({ ids: undo, t: Date.now() })); } catch (er) {}
+      FAC = null; $("#dmm").innerHTML = `تم تعبئة ${fmt(done)} عضو ✓`; setTimeout(route, 900); };
+  }
+
+  // ---------------- الاستيراد من الفاروق (معاينة ثم تطبيق واحد — بيعبّي الفاضي بس)
+  const FAC_FILL = ["title_prefix", "rank", "grade", "college", "dept", "entity_raw", "spec_general", "spec_fine", "gender", "birth_date", "birth_place", "religion", "nationality", "marital", "governorate", "address", "phone", "insurance_no",
+    "hire_date", "hire_virtual_date", "receive_date", "rank_date", "title_date", "pension_date", "qualification", "qual_year", "last_qual_spec", "qual_entity", "assigned_work", "military"];
+  function facImport(box, F) {
+    if (!facW()) { box.innerHTML = `<div class="msg err">الاستيراد لصاحب صلاحية «هيئة التدريس» أو مدير النظام.</div>`; return; }
+    box.innerHTML = `<div class="card"><h3 style="margin-top:0">استيراد ملفات الفاروق (ListOfNamesAndData.xls)</h3>
+      <p class="hint">اختار الملفين مع بعض (الكبير فيه البيانات الأساسية، والصغير فيه الدكتوراه والماجستير والانتدابات). السيستم بيتعرّف على كل ملف لوحده. <b>بيضيف الأعضاء الجداد بس، وللموجودين بيعبّي الخانات الفاضية بس</b> ومش بيغيّر أي قيمة مسجلة.</p>
+      <label class="btn light" style="cursor:pointer">اختيار الملفات<input type="file" id="fif" accept=".xls,.html,.htm" multiple style="display:none"></label> <span id="fim"></span><div id="fip"></div></div>`;
+    $("#fif").onchange = async (ev) => {
+      const files = [...ev.target.files]; ev.target.value = ""; if (!files.length) return; const m = $("#fim"); m.textContent = "جاري قراءة الملفات…"; await new Promise((r) => setTimeout(r, 30));
+      let built; try { built = facBuild(await Promise.all(files.map(async (f) => facParseHtml(await f.text()))), F.overrides); } catch (er) { m.innerHTML = `<span style="color:#b42318">تعذّر قراءة الملفات: ${esc(er.message)}</span>`; return; }
+      if (!built.people.length) { m.innerHTML = `<span style="color:#b42318">مفيش بيانات أعضاء في الملفات دي (محتاج الملف الكبير).</span>`; return; }
+      const exist = new Map(F.people.map((p) => [p.nid, p])), toIns = [], toUpd = [], lvKey = new Set(F.leaves.map((l) => `${F.byId.get(l.person_id) ? F.byId.get(l.person_id).nid : ""}|${l.kind}|${l.leave_type}|${l.start_date}|${l.end_date}`));
+      built.people.forEach((r) => { const e = exist.get(r.nid); if (!e) { toIns.push(r); return; } const patch = {}; FAC_FILL.forEach((k) => { if ((e[k] == null || e[k] === "") && r[k] != null && r[k] !== "") patch[k] = r[k]; });
+        const ex = Object.assign({}, r.extra, e.extra || {}); if (JSON.stringify(ex) !== JSON.stringify(e.extra || {})) patch.extra = ex; if (Object.keys(patch).length) toUpd.push({ id: e.id, nid: r.nid, patch }); });
+      const newL = built.leaves.filter((l) => !lvKey.has(`${l.nid}|${l.kind}|${l.leave_type}|${l.start_date}|${l.end_date}`));
+      const noCol = toIns.filter((r) => !r.college || /يحتاج/.test(r.college)).length;
+      m.innerHTML = ""; $("#fip").innerHTML = `<h4>المعاينة</h4><div class="stats">${[["أعضاء جداد", toIns.length], ["موجودين هيتعبّى الفاضي عندهم", toUpd.length], ["إجازات / إعارات / ندب جديدة", newL.length], ["من غير كلية محددة (من الجداد)", noCol], ["رقم قومي مكرر في الملف", built.dup.length], ["رقم قومي ناقص أو غلط", built.bad.length]].map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
+        ${built.onlyExtra.length ? `<p class="hint">${built.onlyExtra.length} شخص في الملف الصغير بس ومش في الكبير (مش هيتضافوا).</p>` : ""}
+        <p><button class="btn gold" id="fia" ${toIns.length + toUpd.length + newL.length ? "" : "disabled"}>تطبيق الاستيراد</button> <span id="fiq"></span></p>`;
+      $("#fia").onclick = async () => { const b = $("#fia"), q = $("#fiq"); b.disabled = true; const say = (t) => { q.textContent = t; };
+        try {
+          const idByNid = new Map(F.people.map((p) => [p.nid, p.id])); let n = 0;
+          for (let i = 0; i < toIns.length; i += 300) { const part = toIns.slice(i, i + 300); const { data, error } = await sb.from("fac_people").insert(part).select("id,nid"); if (error) throw error; data.forEach((d) => idByNid.set(d.nid, d.id)); n += part.length; say(`إضافة الأعضاء… ${fmt(n)} من ${fmt(toIns.length)}`); }
+          let u = 0; const run = async () => { while (toUpd.length) { const x = toUpd.pop(); const { error } = await sb.from("fac_people").update(Object.assign({ updated_at: new Date().toISOString() }, x.patch)).eq("id", x.id); if (error) throw error; say(`تعبئة الخانات الفاضية… ${fmt(++u)}`); } };
+          await Promise.all([run(), run(), run(), run()]);
+          const lrows = newL.map((l) => ({ person_id: idByNid.get(l.nid), kind: l.kind, leave_type: l.leave_type, direction: l.direction, destination: l.destination, start_date: l.start_date, end_date: l.end_date, source: l.source })).filter((l) => l.person_id);
+          for (let i = 0; i < lrows.length; i += 400) { const { error } = await sb.from("fac_leaves").insert(lrows.slice(i, i + 400)); if (error) throw error; say(`إضافة الإجازات والإعارات… ${fmt(Math.min(i + 400, lrows.length))} من ${fmt(lrows.length)}`); }
+          FAC = null; q.innerHTML = `<b style="color:#067647">تم الاستيراد ✓</b> — <a href="#/fac?t=dash">الإحصائيات</a> · <a href="#/fac?t=dq">جودة البيانات</a>`;
+        } catch (er) { q.innerHTML = `<span style="color:#b42318">توقف الاستيراد: ${esc(er.message || er)} — اللي اتسجل قبل كده مش هيتكرر لو شغّلته تاني.</span>`; b.disabled = false; } };
+    };
+  }
+
+
+  const FAC_MENU = ["#/fac", "#/acad", "#/msgs"];
+  async function facDocData(id) {
+    const F = await facLoad(), p = F.byId.get(+id); if (!p) return null;
+    const L = F.leaves.filter((l) => l.person_id === p.id).sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""));
+    const rankTxt = `${p.rank}${p.rank_kind === "لقب علمي" ? " (لقب علمي)" : p.rank_kind === "متفرغ" ? " متفرغ" : ""}`;
+    const e = { id: p.id, full_name: facFullName(p), national_id: p.nid, birth_date: p.birth_date, birth_place: p.birth_place, qualification: p.qualification, qualification_year: p.qual_year, appointment_date: p.hire_date,
+      job_title: rankTxt, work_entity: [p.dept ? "قسم " + p.dept : "", p.college].filter(Boolean).join(" - "), grade_date: facSeniority(p), address: p.address, job_level: p.rank, job_group: "", job_type_group: "",
+      insurance_no: p.insurance_no, service_status: p.status, marital_status: p.marital, gender: p.gender, fac: p };
+    const fem = /^ان|^أن/.test(norm(p.gender || "")), warns = [];
+    if (!p.hire_date) warns.push("تاريخ التعيين مش متسجل.");
+    if (!p.college) warns.push("الكلية مش متسجلة.");
+    if ((p.status || "بالخدمة") !== "بالخدمة") warns.push("العضو مش «بالخدمة»: عبارة «وما زال يعمل» غلط هنا.");
+    const t = today(), act = facOnLeave(F.leaves, p.id, t)[0]; if (act) warns.push(`العضو حاليًا في «${act.leave_type}» حتى ${dm(act.end_date) || "—"}: اتأكد من صيغة العمل بالجامعة.`);
+    const lv = (l) => ({ leave_type: l.leave_type, start_date: l.start_date, end_date: l.end_date, destination_country: l.destination, direction: l.direction, decision_number: l.decision_no, decision_date: l.decision_date, status: "" });
+    return { e, fem, job: rankTxt, warns, term: null, leaves: L.filter((l) => l.kind !== "ندب").map(lv), secs: L.filter((l) => l.kind === "ندب").map((l) => ({ secondment_type: "ندب", destination_entity: l.destination, start_date: l.start_date, end_date: l.end_date, decision_number: l.decision_no, decision_date: l.decision_date })),
+      pens: [], proms: [], terms: [], incs: [], posts: [], photo: await photoUrl(p.nid), wage: null };
+  }
+
+  // ================================================================ تقارير وبيانات: إجازات / ندب / جزاءات / إنهاء خدمة (فلاتر + تجميع + تصدير)
+  const HR_REP_KEYS = [["leaves", "الإجازات والإعارات"], ["secondments", "الندب"], ["penalties", "الجزاءات"], ["terminations", "إنهاء الخدمة"]];
+  const HR_REP_PERSON = [["الاسم", (r) => r.employees ? r.employees.full_name : ""], ["الرقم القومي", (r) => r.employees ? r.employees.national_id || "" : ""], ["جهة العمل", (r) => r.employees ? r.employees.work_entity || "" : ""], ["المسمى", (r) => r.employees ? r.employees.job_title || "" : ""]];
+  async function pageHrRep(params) {
+    const avail = HR_REP_KEYS.filter(([k]) => can(k)); if (!avail.length) { location.hash = "#/home"; return; }
+    document.title = "تقارير وبيانات — نظام عمليات الموارد البشرية";
+    const key = avail.some(([k]) => k === params.get("k")) ? params.get("k") : avail[0][0], sec = SECTIONS.find((s) => s.key === key);
+    const q = params.get("q") || "", typ = params.get("ty") || "", dir = params.get("d") || "", ent = params.get("ent") || "", place = params.get("pl") || "", from = params.get("f") || "", to = params.get("to") || "", now = params.get("now") === "1", grp = params.get("g") || "";
+    const tcol = sec.cols[0][1], dcol = (sec.cols.find((c) => c[2] === "date") || [])[1], span = key === "leaves" || key === "secondments";
+    const main = shell("#/hrrep", `<div class="card"><h2>تقارير وبيانات</h2><div class="tabs no-print">${avail.map(([k, l]) => `<a class="tab ${k === key ? "on" : ""}" href="#/hrrep?k=${k}">${l}</a>`).join("")}</div><div id="hrBox"><div class="empty">جاري التحميل…</div></div></div>`);
+    let rows; try { rows = await fetchAll(key, "*, employees(full_name,national_id,work_entity,job_title)", (x) => x.eq("archived", false)); } catch (err) { $("#hrBox").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    if (!document.body.contains(main)) return;
+    const day = today(), types = [...new Set(rows.map((r) => r[tcol]).filter(Boolean))].sort(facCmpAr), ents = [...new Set(rows.map((r) => r.employees && r.employees.work_entity).filter(Boolean))].sort(facCmpAr);
+    const placeOf = (r) => [r.destination_country, r.destination_entity, r.source_entity].filter(Boolean).join(" — ");
+    const qn = norm(q), pn = norm(place);
+    let L = rows.filter((r) => { const e = r.employees || {}; if (typ && r[tcol] !== typ) return false; if (dir && r.direction !== dir) return false; if (ent && e.work_entity !== ent) return false;
+      if (qn && !(norm(e.full_name || "").includes(qn) || (e.national_id || "").startsWith(toEn(q)))) return false; if (pn && !norm(placeOf(r)).includes(pn)) return false;
+      if (span) { if (now && !(r.start_date && r.start_date <= day && (!r.end_date || r.end_date >= day))) return false; if (from && r.end_date && r.end_date < from) return false; if (to && (!r.start_date || r.start_date > to)) return false; }
+      else { const d = r[dcol]; if (from && (!d || d < from)) return false; if (to && (!d || d > to)) return false; } return true; });
+    L.sort((a, b) => (a[dcol] || "").localeCompare(b[dcol] || ""));
+    const colsDef = [...HR_REP_PERSON, ...sec.cols.map(([l, k, kind]) => [l, (r) => kind === "date" ? dm(r[k]) : (r[k] ?? "")])], H = colsDef.map((c) => c[0]);
+    const gfn = { "": null, type: (r) => r[tcol] || "غير محدد", ent: (r) => (r.employees && r.employees.work_entity) || "غير محدد", dir: (r) => r.direction || "غير محدد", place: (r) => placeOf(r) || "غير محدد", year: (r) => ((r[dcol] || "").slice(0, 4)) || "غير محدد" }[grp] || null;
+    const groups = gfn ? [...L.reduce((m, r) => { const k = gfn(r); (m.get(k) || m.set(k, []).get(k)).push(r); return m; }, new Map())].sort((a, b) => b[1].length - a[1].length) : [["", L]];
+    const rowOf = (r) => colsDef.map((c) => c[1](r));
+    const sub = [typ, dir, ent, place && "جهة: " + place, from && "من " + dm(from), to && "إلى " + dm(to), now && "ساري اليوم"].filter(Boolean).join(" — ");
+    const title = `بيان ${avail.find(([k]) => k === key)[1]}`;
+    $("#hrBox").innerHTML = `<form id="hrf" class="filters" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><input type="hidden" name="k" value="${key}">
+        <label>بحث بالاسم / الرقم القومي<input name="q" value="${esc(q)}"></label><label>${esc(sec.cols[0][0])}${facSel("ty", types, typ)}</label>
+        ${span ? `<label>الاتجاه${facSel("d", key === "secondments" ? ["من الجامعة إلى جهة أخرى", "إلى الجامعة", "داخلي"] : ["بالداخل", "بالخارج", "غير محدد"], dir)}</label><label>الجهة / الدولة (جزء من الاسم)<input name="pl" value="${esc(place)}"></label>` : ""}
+        <label>جهة العمل${facSel("ent", ents, ent)}</label><label>${span ? "الفترة من" : "التاريخ من"}<input type="date" name="f" value="${esc(from)}"></label><label>إلى<input type="date" name="to" value="${esc(to)}"></label>
+        <label>تجميع حسب<select name="g">${[["", "بدون"], ["type", sec.cols[0][0]], ["ent", "جهة العمل"], ...(span ? [["dir", "الاتجاه"], ["place", "الجهة / الدولة"]] : []), ["year", "السنة"]].map(([v, l]) => `<option value="${v}" ${v === grp ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${span ? `<label style="align-self:end"><input type="checkbox" name="now" value="1" ${now ? "checked" : ""} style="width:auto"> ساري اليوم فقط</label>` : ""}<button class="btn" style="align-self:end">عرض</button></form>
+      <div class="no-print" style="margin:6px 0 10px">${fmt(L.length)} سجل — <button class="btn light" id="hx1">PDF / Word</button> <button class="btn light" id="hx2">Excel</button></div>
+      ${gfn ? hbars("عدد السجلات حسب التجميع", groups.map(([k, v]) => [k, v.length]).slice(0, 20)) : ""}
+      ${L.length ? groups.map(([k, g]) => `${gfn ? `<h3>${esc(k)} <span class="badge">${g.length}</span></h3>` : ""}<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>
+        ${g.slice(0, 300).map((r, i) => `<tr><td>${i + 1}</td>${rowOf(r).map((x, j) => `<td>${j === 0 && r.employee_id ? `<a href="#/employee/${r.employee_id}">${esc(x)}</a>` : esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${g.length > 300 ? `<p class="hint">أول 300 من ${g.length} — التصدير بيشمل الكل.</p>` : ""}`).join("") : `<div class="empty">لا توجد سجلات.</div>`}`;
+    $("#hrf").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(new FormData(e.target)); [...u.keys()].forEach((k) => { if (u.get(k) === "") u.delete(k); }); location.hash = "#/hrrep?" + u; };
+    $("#hx1").onclick = () => { const pages = groups.map(([k, g]) => reportPage({ key, title, sub: [sub, k].filter(Boolean).join(" — ") || `حتى ${dm(day)}`, cols: H, rows: g.map(rowOf) })); const w = openDoc(title); fillDoc(w, title, pages, { landscape: true }); };
+    $("#hx2").onclick = () => downloadCsv(title, gfn ? ["المجموعة", ...H] : H, gfn ? groups.flatMap(([k, g]) => g.map((r) => [k, ...rowOf(r)])) : L.map(rowOf));
+  }
+
   async function route() {
     if (!state.profile) return;
     resetIdle();
@@ -4729,12 +5365,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const [path, qs] = h.split("?");
     const params = new URLSearchParams(qs || "");
     window.scrollTo(0, 0);
+    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password"].includes(path) || /^#\/msg\/\d+$/.test(path) || (path === "#/docs" && params.get("f") === "1"))) { location.hash = "#/fac"; return; }
     if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
     if (path === "#/home" || path === "#" || path === "") return pageHome();
     if (path === "#/employees") return pageEmployees(params);
     if (path === "#/dash") return pageDash();
+    if (path === "#/fac") return pageFac(params);
+    if (path === "#/hrrep") return pageHrRep(params);
     if (path === "#/dq") return pageDQ(params);
-    if (path === "#/employee/new") return pageEmpForm(null);
+    if (path === "#/employee/new") return pageEmpForm(null, params);
     const ee = path.match(/^#\/employee\/(\d+)\/edit$/);
     if (ee) return pageEmpForm(ee[1]);
     const m = path.match(/^#\/employee\/(\d+)$/);
