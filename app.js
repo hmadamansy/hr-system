@@ -145,7 +145,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     { href: "#/sadir", label: "الصادر والوارد", show: () => can("correspondence") },
     { href: "#/docs", label: "وثائق الخدمة", show: () => can("service_docs") },
     { href: "#/lead", label: "القيادات والإشرافية", show: () => can("leadership") },
-    { href: "#/acad", label: "المناصب الأكاديمية", show: () => can("academic") && !facOnly() },
+    { href: "#/acad", label: "المناصب الأكاديمية", show: () => can("academic") && !canFac() },
     { href: "#/fac", label: "هيئة التدريس", show: () => canFac() },
     { href: "#/hrrep", label: "تقارير وبيانات", show: () => ["leaves", "secondments", "penalties", "terminations"].some((k) => can(k)) },
     { href: "#/scans", label: "القرارات الممسوحة", show: () => myCats().length > 0 || has("viewer") },
@@ -2506,19 +2506,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const D_NAMES = { afada: "إفادة", status: "بيان حالة", cultural: "بيان حالة وظيفية للعلاقات الثقافية", disclosure: "بيان الحالة الوظيفية لإقرار الذمة المالية" };
   async function pageDocs(params) {
     const FACD = params.get("f") === "1";
-    if (!(FACD ? canFac() : can("service_docs"))) { location.hash = "#/home"; return; }
+    if (!can("service_docs")) { location.hash = "#/home"; return; }
     document.title = "وثائق الخدمة — نظام عمليات الموارد البشرية";
-    const tab0 = params.get("t") || "afada", tab = FACD && !["afada", "cultural", "disclosure"].includes(tab0) ? "afada" : tab0, eid = params.get("e") || "";
+    const tab0 = params.get("t") || "afada", tab = tab0, eid = params.get("e") || "";
     const link = (t) => `#/docs?t=${t}${eid ? "&e=" + eid : ""}${FACD ? "&f=1" : ""}`;
-    shell("#/docs", `<div class="card"><h2>${FACD ? "الإفادات وبيانات الحالة — هيئة التدريس" : "وثائق الخدمة: الإفادات وبيانات الحالة"}</h2>
-      <div class="tabs no-print">${D_TABS.filter(([t]) => FACD ? ["afada", "cultural", "disclosure"].includes(t) : (t !== "settings" || has("service_docs"))).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${link(t)}">${l}</a>`).join("")}</div>
+    shell("#/docs", `<div class="card"><h2>وثائق الخدمة: الإفادات وبيانات الحالة</h2>
+      <div class="tabs no-print">${D_TABS.filter(([t]) => t !== "settings" || has("service_docs")).map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="${link(t)}">${l}</a>`).join("")}</div>
       <div id="dBox"></div></div>`);
     const box = $("#dBox");
     if (tab === "settings") return docsSettings(box);
     if (tab === "log") return docsLog(box);
     // اختيار الموظف
     box.innerHTML = `<div style="display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:16px;align-items:start" class="docgrid">
-      <div class="card no-print" style="padding:14px"><label style="display:block;font-weight:bold">الموظف (الاسم أو الرقم القومي)<input id="dq" autocomplete="off" style="width:100%"></label>
+      <div class="card no-print" style="padding:14px"><div class="tabs" style="margin-bottom:8px"><a class="tab ${!FACD ? "on" : ""}" href="#/docs?t=${tab}">العاملون</a><a class="tab ${FACD ? "on" : ""}" href="#/docs?t=${tab}&f=1">أعضاء هيئة التدريس</a></div><label style="display:block;font-weight:bold">${FACD ? "عضو هيئة التدريس" : "الموظف"} (الاسم أو الرقم القومي)<input id="dq" autocomplete="off" style="width:100%"></label>
         <select id="ds" size="6" style="display:none;width:100%"></select><div id="dForm"></div></div>
       <div><div id="dWarn"></div><div id="dPrev" style="background:#d9dee6;border-radius:10px;padding:8px;overflow:auto"><div class="empty">اختار الموظف عشان تظهر المعاينة.</div></div></div></div>`;
     let timer; const qi = $("#dq"), sel = $("#ds");
@@ -2899,7 +2899,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!(can("academic") || canFac())) { location.hash = "#/home"; return; }
     document.title = "المناصب الأكاديمية — نظام عمليات الموارد البشرية";
     const ro = !(has("academic") || facW()), tab = params.get("t") || "list";
-    shell("#/acad", `<div class="card"><div class="emp-head"><h2>المناصب القيادية الأكاديمية${ro ? ' <span class="badge">اطلاع فقط</span>' : ""}</h2>${ro ? "" : `<button class="btn gold no-print" id="aAdd">+ إضافة</button>`}</div>
+    shell(canFac() ? "#/fac" : "#/acad", `<div class="card">${canFac() ? facTabsStrip("acad") : ""}<div class="emp-head"><h2>المناصب القيادية الأكاديمية${ro ? ' <span class="badge">اطلاع فقط</span>' : ""}</h2>${ro ? "" : `<button class="btn gold no-print" id="aAdd">+ إضافة</button>`}</div>
       <div class="tabs no-print">${[["list", "البيان"], ["alerts", "التنبيهات"], ["stats", "الإحصائيات"]].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/acad?t=${t}">${l}</a>`).join("")}</div>
       <div id="aForm"></div><div id="aBox"><div class="empty">جاري التحميل…</div></div></div>`);
     let rows; try { rows = await fetchAll("academic_posts", "*", (q) => q.eq("archived", false)); } catch (err) { $("#aBox").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
@@ -4972,7 +4972,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const canFac = () => has("faculty") || has("faculty_view");
   const facW = () => has("faculty");
   const FAC_TABS = [["dash", "الإحصائيات"], ["dir", "الدليل"], ["councils", "مجالس الكليات"], ["leaves", "الإجازات والإعارات والانتدابات"], ["vac", "الوظائف"], ["hire", "التعيينات"],
-    ["acad", "المناصب الأكاديمية", "#/acad"], ["docs", "الإفادات وبيانات الحالة", "#/docs?f=1"], ["dq", "جودة البيانات"], ["import", "الاستيراد من الفاروق"]];
+    ["acad", "المناصب الأكاديمية", "#/acad"], ["dq", "جودة البيانات"], ["import", "الاستيراد من الفاروق"]];
   let FAC = null;
   async function facLoad(force) {
     if (!force && FAC && Date.now() - FAC.t < 45000) return FAC;
@@ -4993,9 +4993,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return [...L, ...P];
   };
   const facSel = (name, opts, cur, all) => `<select name="${name}">${all === false ? "" : `<option value="">${all || "الكل"}</option>`}${opts.map((o) => `<option ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  const facTabsStrip = (tab) => `<div class="tabs no-print">${FAC_TABS.filter(([t]) => t !== "import" || facW()).map(([t, l, href]) => `<a class="tab ${t === tab ? "on" : ""}" href="${href || "#/fac?t=" + t}">${l}</a>`).join("")}</div>`;
   function facShell(tab, inner) {
     const main = shell("#/fac", `<div class="card"><div class="emp-head"><h2>هيئة التدريس ومعاونيهم${facW() ? "" : ' <span class="badge">اطلاع فقط</span>'}</h2></div>
-      <div class="tabs no-print">${FAC_TABS.filter(([t]) => t !== "import" || facW()).map(([t, l, href]) => `<a class="tab ${t === tab ? "on" : ""}" href="${href || "#/fac?t=" + t}">${l}</a>`).join("")}</div>
+      ${facTabsStrip(tab)}
       <div id="fBox">${inner || '<div class="empty">جاري التحميل…</div>'}</div></div>`);
     return main;
   }
@@ -5067,7 +5068,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["النوع", p.gender], ["تاريخ المعاش", dm(p.pension_date)], ["المؤهل", [p.qualification, p.qual_year].filter(Boolean).join(" — ")], ["التخصص", [p.spec_general, p.spec_fine].filter(Boolean).join(" — ")], ["العمل القائم به", p.assigned_work],
       ["الموبايل", p.phone], ["العنوان", p.address], ["الرقم التأميني", p.insurance_no], ["الموقف من التجنيد", p.military], ["الدكتوراه", ex.phd], ["الماجستير", ex.master], ["عنوان الرسالة", ex.thesis], ["الموقف الحالي", facStatusTxt(F, p, day).join(" | ")]];
     box.innerHTML = `<p class="no-print"><a href="#/fac?t=dir">→ الدليل</a></p><div class="card"><div class="emp-head"><h2>${esc(facFullName(p))}</h2><span class="no-print">
-      <a class="btn light" href="#/docs?f=1&t=afada&e=${p.id}">إفادة</a> <a class="btn light" href="#/docs?f=1&t=disclosure&e=${p.id}">بيان الحالة الوظيفية</a>
+      ${has("service_docs") ? `<a class="btn light" href="#/docs?f=1&t=afada&e=${p.id}">إفادة</a> <a class="btn light" href="#/docs?f=1&t=status&e=${p.id}">بيان حالة</a>` : ""}
       ${facW() ? `<a class="btn light" href="#/fac?t=leaves&add=${p.id}">+ إجازة / إعارة / ندب</a> <button class="btn" id="pEdit">تعديل</button>` : ""}</span></div><div id="pForm"></div>
       <table class="st kv" style="width:100%">${kv.filter(([, v]) => v).reduce((rows, x, i) => { if (i % 2 === 0) rows.push([x]); else rows[rows.length - 1].push(x); return rows; }, [])
         .map((r) => `<tr>${r.map(([l, v]) => `<th>${l}</th><td>${esc(v)}</td>`).join("")}${r.length < 2 ? "<th></th><td></td>" : ""}</tr>`).join("")}</table></div>
@@ -5319,7 +5320,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const rankTxt = `${p.rank}${p.rank_kind === "لقب علمي" ? " (لقب علمي)" : p.rank_kind === "متفرغ" ? " متفرغ" : ""}`;
     const e = { id: p.id, full_name: facFullName(p), national_id: p.nid, birth_date: p.birth_date, birth_place: p.birth_place, qualification: p.qualification, qualification_year: p.qual_year, appointment_date: p.hire_date,
       job_title: rankTxt, work_entity: [p.dept ? "قسم " + p.dept : "", p.college].filter(Boolean).join(" - "), grade_date: facSeniority(p), address: p.address, job_level: p.rank, job_group: "", job_type_group: "",
-      insurance_no: p.insurance_no, service_status: p.status, marital_status: p.marital, gender: p.gender, fac: p };
+      insurance_no: p.insurance_no, service_status: p.status, marital_status: p.marital, gender: p.gender, department: p.dept, cadre: "هيئة تدريس", employment_status: p.status, job_group: "أعضاء هيئة التدريس", legacy: {}, fac: p };
     const fem = /^ان|^أن/.test(norm(p.gender || "")), warns = [];
     if (!p.hire_date) warns.push("تاريخ التعيين مش متسجل.");
     if (!p.college) warns.push("الكلية مش متسجلة.");
@@ -5378,7 +5379,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const [path, qs] = h.split("?");
     const params = new URLSearchParams(qs || "");
     window.scrollTo(0, 0);
-    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password"].includes(path) || /^#\/msg\/\d+$/.test(path) || (path === "#/docs" && params.get("f") === "1"))) { location.hash = "#/fac"; return; }
+    if (facOnly() && !(["#/fac", "#/acad", "#/msgs", "#/password"].includes(path) || /^#\/msg\/\d+$/.test(path))) { location.hash = "#/fac"; return; }
     if (entityOnly() && !["#/home", "#", "", "#/msgs", "#/password", "#/req", "#/req/new"].includes(path) && !/^#\/(msg|employee|req)\/\d+$/.test(path)) { location.hash = "#/req"; return; }
     if (path === "#/home" || path === "#" || path === "") return pageHome();
     if (path === "#/employees") return pageEmployees(params);
