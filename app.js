@@ -198,7 +198,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.filter((r) => !p.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
         <a class="nav" href="#/security">الأمان</a>${pwaButton()}
-        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 49</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> <span class="ver">الإصدار 50</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
@@ -961,7 +961,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         fi.style.zoom = String(Math.floor((parseFloat(fi.style.zoom) || 1) * (avail / h) * 1000) / 1000);
       }
     });
-    w.addEventListener("beforeprint", fitFixed); setTimeout(fitFixed, 50); setTimeout(fitFixed, 600);
+    w.addEventListener("beforeprint", fitFixed); setTimeout(fitFixed, 50); setTimeout(fitFixed, 600); setTimeout(fitFixed, 1800);
+    try { d.fonts.ready.then(() => { try { fitFixed(); } catch (e) { /* */ } }); } catch (e) { /* */ }
     d.querySelectorAll("#doc .pg, #doc .afp, #doc .stm, #doc .shp").forEach((p) => (p.querySelector(":scope > .fi") || p).insertAdjacentHTML("beforeend", `<div style="margin-top:14px;border-top:1px solid #999;padding-top:4px;font-size:10pt;font-family:Tahoma,Arial;color:#333">${esc(issuer)}</div>`));
     d.getElementById("pp").onclick = () => w.print();
     if (opt.qr) addQr(w, opt.qr).then(() => { try { fitFixed(); } catch (e) { /* */ } });
@@ -2543,15 +2544,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const lvFem = (lv) => { const t = String(lv || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim(); const w = t.split(" ")[0]; return FEM_LV[w] ? t.replace(w, FEM_LV[w]) : String(lv || "").replace(/\s*\([^)]*\)\s*/g, " ").trim(); };
   const dmz = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
   const localToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; };
-  const SH_CSS = `.shp{box-sizing:border-box;width:210mm;height:297mm;margin:10px auto;background:#fff;color:#222;direction:rtl;position:relative;overflow:hidden;
-      font-family:"Traditional Arabic","Simplified Arabic",Tahoma,Arial,sans-serif;box-shadow:0 1px 8px #0003}
-    .shp .fi{padding:16mm 20mm 12mm}.shp .hd1{width:100%;border-collapse:collapse;border-bottom:1.4pt solid #555}.shp .hd1 td{border:0;vertical-align:top;padding:0 0 3mm}
-    .shp .hd1 .o{font-size:12.5pt;font-weight:bold;line-height:1.7;color:#222;padding-top:1mm}
-    .shp .au{font-size:14pt;font-weight:bold;margin:9mm 0 0}.shp .ti{text-align:center;font-weight:bold;font-size:21pt;margin:7mm 0 8mm}.shp .ti span{border-bottom:1.6pt solid #333;padding:0 3mm 1mm}
-    .shp table.kvs{width:100%;border-collapse:collapse}.shp table.kvs td{border:0;vertical-align:top;font-size:15pt;font-weight:bold;line-height:1.5;padding:2.1mm 0}
-    .shp table.kvs td.l{width:44%;color:#444;white-space:nowrap}.shp table.kvs td.v{width:56%;color:#111}
-    .shp .ex td{font-size:13pt!important}.shp .ft2{width:100%;border-collapse:collapse;margin-top:9mm;font-size:15pt;font-weight:bold}.shp .ft2 td{border:0;vertical-align:top;padding:1mm 0}
-    @media print{@page{size:A4;margin:0}.shp{margin:0;box-shadow:none;page-break-after:always;page-break-inside:avoid}}`;
+  const SH_CSS = `@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap");
+    .shp{box-sizing:border-box;width:210mm;height:296mm;margin:10px auto;background:#fff;color:#1a1a1a;direction:rtl;position:relative;overflow:hidden;line-height:1.3;
+      font-family:"Cairo","Traditional Arabic","Simplified Arabic",Tahoma,Arial,sans-serif;box-shadow:0 1px 8px #0003}
+    .shp .fi{padding:10mm 18mm 7mm}.shp .hd1{width:100%;border-collapse:collapse;border-bottom:1.2pt solid #555}.shp .hd1 td{border:0;vertical-align:top;padding:0 0 2mm}
+    .shp .hd1 .o{font-size:11pt;font-weight:700;line-height:1.5;color:#222}
+    .shp .au{font-size:12pt;font-weight:700;margin:4mm 0 0}.shp .ti{text-align:center;font-weight:700;font-size:17pt;margin:3mm 0 4mm}.shp .ti span{border-bottom:1.4pt solid #333;padding:0 3mm 1mm}
+    .shp .to{font-size:11.5pt;font-weight:700;margin-bottom:2mm}
+    .shp table.kvs{width:100%;border-collapse:collapse}.shp table.kvs td{border:0;border-bottom:.4pt solid #cfcfcf;vertical-align:top;font-size:12.5pt;font-weight:700;line-height:1.35;padding:1.5mm 0}
+    .shp table.kvs tr:last-child td{border-bottom:0}.shp table.kvs td.l{width:40%;color:#444;font-weight:600;white-space:nowrap}.shp table.kvs td.v{width:60%;color:#000}
+    .shp .ex{margin-top:2mm}.shp .ex td{font-size:11pt!important}
+    .shp .ft2{width:100%;border-collapse:collapse;margin-top:5mm;font-size:12pt;font-weight:700}.shp .ft2 td{border:0;vertical-align:top;padding:0}
+    .shp .qrb{margin-top:3mm!important}.shp .qrb img{width:19mm!important;height:19mm!important}
+    @media print{@page{size:A4;margin:0}.shp{margin:0;box-shadow:none;page-break-after:always;page-break-inside:avoid}.shp:last-child{page-break-after:auto}}`;
   function levelFull(e) {
     if (e.fac) return e.job_title;
     const base = lvFem(e.job_level), grp = String(e.job_group || "").trim(), typ = String(e.job_type_group || "").trim();
@@ -2580,12 +2585,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }
     const title = "بيان الحالة الوظيفية";
     return `<style>${SH_CSS}</style><div class="shp"><div class="fi">
-      <table class="hd1"><tr><td style="width:100%"><img src="${LOGO()}" style="height:26mm;display:block;margin-bottom:2mm"><div class="o">${esc(docSet("dept1"))}<br>${esc(docSet("dept2"))}</div></td></tr></table>
+      <table class="hd1"><tr><td style="width:100%"><img src="${LOGO()}" style="height:20mm;display:block;margin-bottom:1.5mm"><div class="o">${esc(docSet("dept1"))}<br>${esc(docSet("dept2"))}</div></td></tr></table>
       <div class="au">اسم الجهة / جامعة العاصمة</div>
       <div class="ti"><span>${title}</span></div>
-      ${a.to ? `<div style="font-size:14pt;font-weight:bold;margin-bottom:3mm">مقدم إلى / ${esc(a.to)}${a.purpose ? " — " + esc(a.purpose) : ""}</div>` : ""}
+      ${a.to ? `<div class="to">مقدم إلى / ${esc(a.to)}${a.purpose ? " — " + esc(a.purpose) : ""}</div>` : ""}
       <table class="kvs">${rows.map(([l, v]) => `<tr><td class="l">${l} /</td><td class="v">${v}</td></tr>`).join("")}</table>${extra}
-      <table class="ft2"><tr><td style="width:55%">تحرر في يوم ${dmz(localToday())}</td><td style="text-align:center">يعتمد ،،،<br><br>${esc(docSet("dg_title"))}<br><br>( أ/ ${esc(docSet("dg_name"))} )</td></tr></table>
+      <table class="ft2"><tr><td style="width:55%">تحرر في يوم ${dmz(localToday())}</td><td style="text-align:center">يعتمد ،،،<br>${esc(docSet("dg_title"))}<br><br>( أ/ ${esc(docSet("dg_name"))} )</td></tr></table>
     </div></div>`;
   }
 
