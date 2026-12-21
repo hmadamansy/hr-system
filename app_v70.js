@@ -208,7 +208,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <span class="who"><span class="me-ph" id="mePh">${esc((p.display_name || "؟").trim().charAt(0))}</span>${esc(p.display_name)} — ${p.roles.filter((r) => !p.roles.some((m) => MGR_BUNDLE[m] && MGR_BUNDLE[m].includes(r))).map((r) => ROLE_LABEL[r] || r).join("، ")}</span>
         <a class="nav" href="#/password">كلمة المرور</a>
         <a class="nav" href="#/security">الأمان</a>${pwaButton()}
-        <a class="nav" href="#" id="logoutBtn">خروج</a> ${isAdmin() ? `<a class="nav" href="#/speed" title="قياس السرعة">⏱</a>` : ""}<span class="ver">الإصدار 69</span>
+        <a class="nav" href="#" id="logoutBtn">خروج</a> ${isAdmin() ? `<a class="nav" href="#/speed" title="قياس السرعة">⏱</a>` : ""}<span class="ver">الإصدار 70</span>
       </nav>
       <main id="main">${inner}</main>${FOOTER()}`;
     photoUrl(p.national_id).then((u) => { const m = $("#mePh"); if (m && u) { m.style.backgroundImage = `url("${u}")`; m.textContent = ""; } });
