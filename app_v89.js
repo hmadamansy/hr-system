@@ -5947,6 +5947,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const cnGrp = (c) => { const k = cnKey(c || ""); if (!k) return c;   // توحيد اختلاف كتابة اسم نفس الكلية (علوم الرياضة بنين وبنات كليتين منفصلتين)
     if (/^تجار/.test(k)) return "كلية التجارة وإدارة الأعمال";
     if (/^تربيهفنيه/.test(k)) return "كلية التربية الفنية";
+    if (/^هندسه/.test(k) && /مطري/.test(k)) return "كلية الهندسة بالمطرية";
+    if (/^هندسه/.test(k) && /حلوان/.test(k)) return "كلية الهندسة بحلوان";
     if (/علوم.*رياض|رياض.*علوم|بنينهرم|بناتجزيره/.test(k)) return /بنات|جزيره/.test(k) ? "علوم الرياضة بنات" : /بنين|هرم/.test(k) ? "علوم الرياضة بنين" : c;
     return c; };
   const FAC_UNIV_DEF = { approved: [1209, 899, 1693, 1844, 1148], notes: ["44 لقب علمي", "35 لقب علمي", "", "", ""] };
@@ -6017,7 +6019,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const P0 = FAC_PAPER_20261201, sys = [...new Set(facColleges(F).map(cnGrp))], unm = [], recs = [], mrg = new Map();
       const FAC_ALIAS = { "التجارة": "التجارة وإدارة الأعمال", "بنين الهرم": "علوم الرياضة بنين", "بنات الجزيرة": "علوم الرياضة بنات" };
       P0.rows.forEach((r) => { const g = cnGrp(r[0]); if (mrg.has(g)) { const o = mrg.get(g); for (let i = 1; i <= 5; i++) o[i] += r[i]; } else mrg.set(g, r.slice()); });
-      await sb.from("fac_paper_counts").delete().eq("as_of", P0.as_of).in("college", ["بنين الهرم", "بنات الجزيرة", "علوم الرياضة", "التجارة", "كلية التجارة", "التجارة وإدارة الأعمال", "التربية الفنية", "كلية التربية الفنية"]);
+      await sb.from("fac_paper_counts").delete().eq("as_of", P0.as_of).in("college", ["بنين الهرم", "بنات الجزيرة", "علوم الرياضة", "التجارة", "كلية التجارة", "التجارة وإدارة الأعمال", "التربية الفنية", "كلية التربية الفنية", "هندسة المطرية", "هندسة حلوان", "الهندسة بالمطرية", "الهندسة بحلوان", "كلية الهندسة بالمطرية", "كلية الهندسة بحلوان"]);
       const findC = (nm) => { const k = cnKey(nm); let c = sys.find((x) => cnKey(x) === k); if (!c) { const tk = norm(toEn(nm)).split(" ").map((w) => w.replace(/ال/g, "")).filter((w) => w.length >= 3), h = sys.filter((x) => tk.length > 1 && tk.every((w) => cnKey(x).includes(w))); if (h.length === 1) c = h[0]; } return c; };
       [...mrg.values()].forEach((r) => { let c = findC(r[0]), nm = r[0]; if (!c && FAC_ALIAS[nm]) { c = findC(FAC_ALIAS[nm]); nm = FAC_ALIAS[nm]; }
         if (!c) { unm.push(nm); c = nm; } FAC_RANKS.forEach((rk, i) => recs.push({ as_of: P0.as_of, kind: "count", college: c, rank: rk, cnt: r[i + 1] })); });
