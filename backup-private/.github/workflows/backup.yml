@@ -1,0 +1,66 @@
+name: HR backup
+on:
+  schedule:
+    - cron: "17 1 * * *"      # كل يوم 3:17 الفجر (4:17 في التوقيت الصيفي)
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: { group: hr-backup, cancel-in-progress: false }
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      TEST_DB_URL: postgresql://postgres:test@localhost:5433/postgres
+    steps:
+      - name: لازم المستودع يكون خاص
+        run: |
+          [ "$(gh repo view --json isPrivate -q .isPrivate)" = "true" ] || { echo "::error::المستودع ده عام. النسخ الاحتياطي وقف."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: أدوات PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          pip install -q "psycopg[binary]==3.2.*" "pyzipper==0.3.*"
+      - name: قاعدة البيانات
+        run: python backup.py db
+      - name: تجربة الاسترجاع
+        run: python backup.py verify out/hr-db-*.zip
+      - name: حفظ نسخة قاعدة البيانات
+        run: |
+          T="db-$(date -u +%F)"
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --title "قاعدة البيانات $(date -u +%F)" --notes "نسخة مشفّرة ومتجرّبة"
+          gh release upload "$T" out/hr-db-*.zip --clobber
+          python backup.py log out/hr-db-*.zip
+      - name: الملفات الجديدة (صور وقرارات ومستندات)
+        if: env.SUPABASE_SERVICE_KEY != ''
+        run: |
+          rm -rf out prev; mkdir -p prev
+          gh release view files >/dev/null 2>&1 || gh release create files --title "الملفات" --notes "كل مرة بيتضاف الجديد بس. ما تمسحش أي ملف من هنا."
+          if gh release view files --json assets -q '.assets[].name' | grep -qx manifest.zip; then gh release download files -p manifest.zip -D prev; fi
+          PREV_MANIFEST=prev/manifest.zip python backup.py files
+          for f in out/hr-files-*.zip; do [ -e "$f" ] && gh release upload files "$f"; done
+          gh release upload files out/manifest.zip --clobber
+      - name: مسح القديم (بيسيب آخر 45 يوم + أول نسخة في كل شهر)
+        run: |
+          gh release list --limit 200 --json tagName -q '.[].tagName' | grep '^db-' | sort > t.txt
+          LIM="db-$(date -u -d '45 days ago' +%F)"
+          awk '{m=substr($0,4,7); if(!(m in s)){s[m]=1; next} print}' t.txt | awk -v l="$LIM" '$0<l' | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
