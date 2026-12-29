@@ -6,8 +6,11 @@ do $c$ begin if to_regprocedure('public.session_ok()') is null then raise except
 
 create table if not exists public.dhimma_decl (
   id bigserial primary key, kind text not null check (kind in ('emp', 'fac')), person_id bigint not null,
-  decl_type text not null check (decl_type in ('بداية خدمة', 'دوري', 'نهاية خدمة')), decl_date date not null check (decl_date >= date '1975-11-01'),
+  decl_type text not null, decl_date date not null check (decl_date >= date '1975-11-01'),
   batch uuid, created_by uuid default auth.uid(), created_at timestamptz not null default now(), unique (kind, person_id, decl_type, decl_date));
+-- «مطالبة» = اتبعتله مطالبة بالإقرار (مش إقرار، ومش داخلة في حساب المواعيد)
+alter table public.dhimma_decl drop constraint if exists dhimma_decl_decl_type_check;
+alter table public.dhimma_decl add constraint dhimma_decl_decl_type_check check (decl_type in ('بداية خدمة', 'دوري', 'نهاية خدمة', 'مطالبة'));
 create index if not exists dhimma_decl_batch_idx on public.dhimma_decl (batch);
 alter table public.dhimma_decl enable row level security;
 drop policy if exists dd_sel on public.dhimma_decl; drop policy if exists dd_ins on public.dhimma_decl; drop policy if exists dd_del on public.dhimma_decl;

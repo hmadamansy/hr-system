@@ -3519,18 +3519,21 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   // ---------- المطالبة بإقرار الذمة المالية: المادة 3 من قانون الكسب غير المشروع 62 لسنة 1975
   // بداية خدمة: خلال شهرين من التعيين. دوري: في يناير التالي لانقضاء 5 سنين على الإقرار السابق. نهاية خدمة: خلال شهرين من انتهاء الخدمة.
-  // الدوري: لو فيه إقرار متسجل بنحسب منه، ولو مفيش بنحسب من تاريخ التعيين (تقديري). التعيين أو إقرار البداية في 2020 ← يناير 2026، والدوري في 2026 ← يناير 2031.
+  // الدوري: لو فيه إقرار متسجل بنحسب منه، ولو مفيش بنحسب من تاريخ التعيين الفعلي. التعيين أو إقرار البداية في 2020 ← يناير 2026، والدوري في 2026 ← يناير 2031.
   // الدوال دي المصدر الوحيد للحساب، والأرقام من app_settings (مدير النظام بس بيغيّرها)
-  const DH_T = { per: "دوري", start: "بداية خدمة", end: "نهاية خدمة" };
+  const DH_T = { per: "دوري", start: "بداية خدمة", end: "نهاية خدمة" }, DH_ASK = "مطالبة";   // «مطالبة» = اتبعتله مطالبة، ومش داخلة في الحساب
   const dhCfg = () => { const n = (k, d) => { const v = parseInt(SETTINGS["law." + k], 10); return v >= 1 && v <= 20 ? v : d; }; return { first: n("dhimma_first", 6), every: n("dhimma_every", 5) }; };
+  // الدوري اللي بيتقدم من يوليو بيتحسب على يناير اللي بعده (إقرار ديسمبر 2026 = دورة يناير 2027)
+  const dhYear = (date) => +date.slice(0, 4) + (date.slice(5, 7) >= "07" ? 1 : 0);
+  const dhKey = (x) => (x.decl_type === DH_T.per ? dhYear(x.decl_date) : +x.decl_date.slice(0, 4));
   // سنة أول مطالبة دورية بعد إقرار (أو تعيين) معين
-  const dhDue = (date, type, c = dhCfg()) => { const d = D(date); return d ? d.getUTCFullYear() + (type === DH_T.per ? c.every : c.first) : null; };
+  const dhDue = (date, type, c = dhCfg()) => (D(date) ? (type === DH_T.per ? dhYear(date) + c.every : +date.slice(0, 4) + c.first) : null);
   // موقف شخص في يناير سنة معينة. decls = إقراراته المتسجلة. cur = السنة اللي بنعرض فيها المتأخرين
   function dhIn(hire, decls, y, cur, c = dhCfg()) {
-    const L = (decls || []).filter((x) => x.decl_type !== DH_T.end).sort((a, b) => a.decl_date.localeCompare(b.decl_date)), base = L.filter((x) => +x.decl_date.slice(0, 4) < y).pop() || null;
+    const A = (decls || []).slice().sort((a, b) => a.decl_date.localeCompare(b.decl_date)), L = A.filter((x) => x.decl_type === DH_T.per || x.decl_type === DH_T.start), base = L.filter((x) => dhKey(x) < y).pop() || null;
     const due = base ? dhDue(base.decl_date, base.decl_type, c) : dhDue(hire, DH_T.start, c); if (!due || y < due) return null;
     const late = !!base && y === cur && due < y; if (!late && (y - due) % c.every) return null;
-    return { due: late ? due : y, late, base, first: base ? base.decl_type === DH_T.start : y === due, done: (L.find((x) => +x.decl_date.slice(0, 4) === y && x.decl_type === DH_T.per) || {}).decl_date || "" };
+    return { due: late ? due : y, late, base, first: base ? base.decl_type === DH_T.start : y === due, done: L.find((x) => x.decl_type === DH_T.per && dhYear(x.decl_date) >= y && dhYear(x.decl_date) < y + c.every) || null, ask: A.filter((x) => x.decl_type === DH_ASK && dhYear(x.decl_date) === y).pop() || null };
   }
   // أقرب مطالبة قادمة ابتداءً من سنة معينة
   const dhNext = (hire, decls, from, c = dhCfg()) => { for (let y = from; y <= from + 25; y++) { const r = dhIn(hire, decls, y, from, c); if (r && !r.done) return Object.assign(r, { y }); } return null; };
@@ -3539,12 +3542,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const day = localToday(), cy = +day.slice(0, 4), defY = day.slice(5, 7) <= "03" ? cy : cy + 1, fmt = (n) => n.toLocaleString("ar-EG"), KN = { emp: "العاملون", fac: "أعضاء هيئة التدريس" };
     const W = isAdmin() || has("service_docs") || has("admin_docs"), c = dhCfg();
     let st = { kind: "emp", t: "per", y: String(defY), s: "", ent: "", q: "" }; try { st = Object.assign(st, JSON.parse(sessionStorage.getItem("dh_claim") || "{}")); } catch (e) { /* */ }
-    let rows = [], nohire = [], decls = [], tok = 0, all = false, sel = new Set(), noSql = false;
+    let rows = [], nohire = [], decls = [], tok = 0, all = false, raw = [], noSql = false;
     box.innerHTML = `<div class="hint no-print"><b>القاعدة (المادة 3 من قانون الكسب غير المشروع 62 لسنة 1975):</b> إقرار <b>بداية الخدمة</b> خلال شهرين من التعيين، والإقرار <b>الدوري</b> في يناير بعد مرور 5 سنين على الإقرار السابق، وإقرار <b>نهاية الخدمة</b> خلال شهرين من انتهائها.
-        <details><summary>الموعد الدوري بيتحسب إزاي؟</summary>اللي متسجل له تاريخ إقرار، بنحسب من الإقرار: بداية الخدمة في 2020 ← يناير ${2020 + c.first}، والدوري في 2026 ← يناير ${2026 + c.every}. واللي مش متسجل له إقرار، الموعد <b>تقديري</b> من سنة التعيين: 2020 ← يناير ${2020 + c.first}، وبعدها كل ${fmt(c.every)} سنين. سجّل تواريخ الإقرارات عشان الموعد يبقى مؤكد.</details></div>
+        <details><summary>الموعد الدوري بيتحسب إزاي؟</summary>اللي متسجل له تاريخ إقرار، بنحسب من الإقرار: بداية الخدمة في 2020 ← يناير ${2020 + c.first}، والدوري في 2026 ← يناير ${2026 + c.every}. واللي مش متسجل له إقرار، بنحسب من <b>تاريخ التعيين الفعلي</b>: 2020 ← يناير ${2020 + c.first}، وبعدها كل ${fmt(c.every)} سنين.</details></div>
       <div class="tabs no-print" id="dcK">${Object.keys(KN).map((k) => `<a class="tab" href="javascript:void(0)" data-k="${k}">${KN[k]}</a>`).join("")}</div>
       <div class="filters no-print"><label>نوع الإقرار<select id="dcT"><option value="per">دوري (يناير)</option><option value="start">بداية الخدمة</option><option value="end">نهاية الخدمة</option></select></label><label><span id="dcYl"></span><select id="dcY"></select></label>
-        <label>الموقف<select id="dcS1"><option value="">الكل</option><option value="no">مفيش إقرار متسجل</option><option value="late">فات الميعاد ومفيش إقرار</option><option value="ok">قدّم</option></select></label>
+        <label>الموقف<select id="dcS1">${[["", "الكل"], ["ok", "جاب الإقرار"], ["no", "ماجابش الإقرار"], ["noask", "لسه ما اتبعتلوش مطالبة"], ["ask", "اتبعتله مطالبة وماجابش"], ["late", "فات الميعاد وماجابش"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <label><span id="dcEl"></span><select id="dcE"></select></label><label>بحث<input id="dcQ" placeholder="الاسم أو الرقم القومي"></label></div>
       <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn" id="dcP">طباعة / PDF / Word</button><button class="btn light" id="dcX">Excel</button></div>
       <div id="dcR" class="no-print"></div><div id="dcB"></div>${isAdmin() ? `<details class="no-print" style="margin-top:14px"><summary>قاعدة الحساب (مدير النظام)</summary><form id="dcS" class="filters" style="margin-top:8px"><label>بعد التعيين أو إقرار البداية: يناير السنة رقم +<input name="a" type="number" min="1" max="20" value="${c.first}" required></label><label>بعد الإقرار الدوري: يناير السنة رقم +<input name="b" type="number" min="1" max="20" value="${c.every}" required></label><div><button class="btn light">حفظ</button></div></form></details>` : ""}`;
@@ -3552,34 +3555,42 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       $("#dcY").innerHTML = L.map((y) => `<option value="${y}">${per ? "يناير " : ""}${y}</option>`).join("") + (per ? `<option value="all">كل السنين (الموعد القادم لكل شخص)</option>` : ""); $("#dcY").value = st.y; $("#dcYl").textContent = per ? "المطالبة في" : st.t === "start" ? "سنة التعيين" : "سنة انتهاء الخدمة"; };
     const save = () => sessionStorage.setItem("dh_claim", JSON.stringify(st));
     const view = () => { const isN = /^\d+$/.test(toEn(st.q).trim()), q = isN ? toEn(st.q).trim() : norm(st.q);
-      return rows.filter((r) => (!st.s || (st.s === "ok" ? r.done : st.s === "late" ? r.late && !r.done : !r.done)) && (!st.ent || r.ent === st.ent) && (!q || (isN ? String(r.nid || "").includes(q) : norm(r.name).includes(q)))); };
-    const stat = (r) => (r.done ? `قدّم ${dm(r.done)}` : r.late ? "فات الميعاد ومفيش إقرار متسجل" : "مفيش إقرار متسجل");
-    const H = () => [st.t === "end" ? "تاريخ انتهاء الخدمة" : "تاريخ التعيين", st.t === "per" ? "آخر إقرار متسجل" : null, st.t === "per" ? "المطالبة" : "آخر موعد", "الموقف", "ملاحظات"].filter(Boolean);
-    const V = (r) => [dm(st.t === "end" ? r.end : r.hire), st.t === "per" ? (r.base ? `${r.base.decl_type} ${dm(r.base.decl_date)}` : "مفيش (تقديري)") : null, r.dueT, stat(r), r.note].filter((x) => x !== null);
+      return rows.filter((r) => (!st.s || (st.s === "ok" ? !!r.done : !r.done && (st.s === "late" ? r.late : st.s === "ask" ? !!r.ask : st.s === "noask" ? !r.ask : true))) && (!st.ent || r.ent === st.ent) && (!q || (isN ? String(r.nid || "").includes(q) : norm(r.name).includes(q)))); };
+    const yn = (x) => (x ? `✓ ${dm(x.decl_date)}` : "");
+    const H = () => [st.t === "end" ? "تاريخ انتهاء الخدمة" : "تاريخ التعيين", st.t === "per" ? "محسوب من" : null, st.t === "per" ? "المطالبة" : "آخر موعد"].filter(Boolean);
+    const V = (r) => [dm(st.t === "end" ? r.end : r.hire), st.t === "per" ? (r.base ? `إقرار ${r.base.decl_type} ${dm(r.base.decl_date)}` : "تاريخ التعيين الفعلي") : null, r.dueT].filter((x) => x !== null);
+    const mark = (r, k) => { const x = r[k]; return W && !noSql ? `<button class="btn ${x ? "" : "light"}" data-m="${k}|${r.id}" title="${x ? "اضغط عشان تشيل العلامة" : "اضغط عشان تحط علامة ✓"}" style="min-width:44px;${x ? "background:#2e8b57;color:#fff" : ""}">${x ? "✓" : "☐"}</button>${x ? `<div class="hint">${dm(x.decl_date)}</div>` : ""}` : esc(yn(x)) || "—"; };
     const draw = () => { save(); const L = view(), S = all ? L : L.slice(0, 300), n = (f) => L.filter(f).length;
-      $("#dcB").innerHTML = `<div class="stats">${[["العدد", L.length], ["قدّموا", n((r) => r.done)], ["مفيش إقرار متسجل", n((r) => !r.done)], ["منهم فات ميعادهم", n((r) => r.late && !r.done)]].map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
+      $("#dcB").innerHTML = `<div class="stats">${[["العدد", L.length], ["جابوا الإقرار", n((r) => r.done)], ["ماجابوش", n((r) => !r.done)], ["منهم اتبعتلهم مطالبة", n((r) => r.ask && !r.done)]].map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
         ${nohire.length ? `<details class="no-print"><summary><b>${fmt(nohire.length)}</b> بالخدمة ومالهمش تاريخ تعيين متسجل، فمش محسوبين هنا (اضغط للأسماء)</summary><div class="hint">${nohire.map((r) => `<a href="${r.href}">${esc(r.name)}</a>`).join("، ")}</div></details>` : ""}
-        ${L.length ? `<div class="table-wrap"><table><thead><tr>${W && !noSql ? `<th class="no-print"><input type="checkbox" id="dcAll" style="width:auto" title="تحديد كل المعروض"></th>` : ""}<th>م</th><th>الاسم</th><th>الرقم القومي</th><th>${st.kind === "fac" ? "الكلية / القسم" : "جهة العمل"}</th><th>الوظيفة</th>${H().map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>
-        ${S.map((r, i) => `<tr>${W && !noSql ? `<td class="no-print"><input type="checkbox" data-s="${r.id}" style="width:auto" ${sel.has(r.id) ? "checked" : ""}></td>` : ""}<td>${fmt(i + 1)}</td><td><a href="${r.href}">${esc(r.name)}</a></td><td>${esc(r.nid || "")}</td><td>${esc(r.ent || "—")}${r.sub ? `<div class="hint">${esc(r.sub)}</div>` : ""}</td><td>${esc(r.job || "")}</td>${V(r).map((v) => `<td>${esc(v)}</td>`).join("")}<td class="no-print"><a class="btn light" href="#/docs?t=disclosure&e=${r.id}${st.kind === "fac" ? "&f=1" : ""}">بيان الذمة</a></td></tr>`).join("")}</tbody></table></div>${L.length > S.length ? `<p class="no-print"><button class="btn light" id="dcA">عرض الكل (${fmt(L.length)})</button></p>` : ""}` : `<div class="empty">مفيش حد بالاختيارات دي.</div>`}`;
+        ${L.length ? `<div class="table-wrap"><table><thead><tr><th>م</th><th>الاسم</th><th>الرقم القومي</th><th>${st.kind === "fac" ? "الكلية / القسم" : "جهة العمل"}</th><th>الوظيفة</th>${H().map((h) => `<th>${h}</th>`).join("")}<th>اتبعتله مطالبة</th><th>جاب الإقرار</th><th>ملاحظات</th><th class="no-print"></th></tr></thead><tbody>
+        ${S.map((r, i) => `<tr><td>${fmt(i + 1)}</td><td><a href="${r.href}">${esc(r.name)}</a></td><td>${esc(r.nid || "")}</td><td>${esc(r.ent || "—")}${r.sub ? `<div class="hint">${esc(r.sub)}</div>` : ""}</td><td>${esc(r.job || "")}</td>${V(r).map((v) => `<td>${esc(v)}</td>`).join("")}<td style="text-align:center">${mark(r, "ask")}</td><td style="text-align:center">${mark(r, "done")}</td><td>${r.late && !r.done ? `<b style="color:#b42318">فات الميعاد</b> ` : ""}${esc(r.note)}</td><td class="no-print"><a class="btn light" href="#/docs?t=disclosure&e=${r.id}${st.kind === "fac" ? "&f=1" : ""}">بيان الذمة</a></td></tr>`).join("")}</tbody></table></div>${L.length > S.length ? `<p class="no-print"><button class="btn light" id="dcA">عرض الكل (${fmt(L.length)})</button></p>` : ""}` : `<div class="empty">مفيش حد بالاختيارات دي.</div>`}`;
       if ($("#dcA")) $("#dcA").onclick = () => { all = true; draw(); };
-      const cnt = () => { if ($("#dcGo")) $("#dcGo").textContent = `سجّل التقديم (${fmt(sel.size)})`; };
-      $("#dcB").querySelectorAll("[data-s]").forEach((x) => { x.onchange = () => { x.checked ? sel.add(+x.dataset.s) : sel.delete(+x.dataset.s); cnt(); }; });
-      if ($("#dcAll")) $("#dcAll").onchange = (e) => { S.forEach((r) => (e.target.checked ? sel.add(r.id) : sel.delete(r.id))); $("#dcB").querySelectorAll("[data-s]").forEach((x) => { x.checked = e.target.checked; }); cnt(); }; cnt(); };
-    // تسجيل تاريخ تقديم الإقرار للمحددين (معاينة ← تطبيق ← تراجع)
-    const recBar = () => { const el = $("#dcR"); if (noSql) { el.innerHTML = `<div class="msg err">تسجيل الإقرارات ونهاية الخدمة محتاجين تشغيل ملف 177_dhimma.sql مرة واحدة في Supabase. المواعيد المعروضة تقديرية من تاريخ التعيين.</div>`; return; }
-      if (!W) { el.innerHTML = ""; return; }
-      const last = decls.filter((x) => x.batch).sort((a, b) => b.created_at.localeCompare(a.created_at))[0], B = last ? decls.filter((x) => x.batch === last.batch) : [];
-      el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:8px 0"><label>النوع<select id="dcRt">${Object.values(DH_T).map((x) => `<option ${x === DH_T[st.t] ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>تاريخ تقديم الإقرار<input type="date" id="dcRd" max="${day}"></label><button class="btn" id="dcGo">سجّل التقديم</button>
-        ${last ? `<button class="btn light" id="dcUn">↩ تراجع عن آخر تسجيل: ${esc(last.decl_type)} ${dm(last.decl_date)} (${fmt(B.length)})</button>` : ""}</div>`;
-      $("#dcGo").onclick = async () => { const d = $("#dcRd").value, t = $("#dcRt").value, P = rows.filter((r) => sel.has(r.id)); if (!P.length) return alertBox("حدّد الأسماء الأول من المربعات اللي في الجدول."); if (!D(d)) return alertBox("اكتب تاريخ تقديم الإقرار."); if (d > day) return alertBox("التاريخ في المستقبل.");
-        const dupe = P.filter((r) => (r.decls || []).some((x) => x.decl_type === t && x.decl_date === d)), bad = P.filter((r) => !dupe.includes(r) && (t === DH_T.end ? r.end && d < r.end : r.hire && d < r.hire)), G = P.filter((r) => !bad.includes(r) && !dupe.includes(r)), nm = (A) => A.slice(0, 10).map((r) => "• " + r.name).join("\n") + (A.length > 10 ? `\n… و${A.length - 10} غيرهم` : "");
-        const sk = (dupe.length ? `\n\nمتسجلين بنفس التاريخ وهيتسابوا (${dupe.length}):\n${nm(dupe)}` : "") + (bad.length ? `\n\nالتاريخ قبل ${t === DH_T.end ? "انتهاء الخدمة" : "التعيين"} وهيتسابوا (${bad.length}):\n${nm(bad)}` : "");
-        if (!G.length) return alertBox("مفيش حد يتسجل." + sk); if (!confirm(`تسجيل إقرار «${t}» بتاريخ ${dm(d)} لـ ${G.length}:\n${nm(G)}${sk}`)) return;
-        const batch = crypto.randomUUID(); $("#dcGo").disabled = true;
-        for (let i = 0; i < G.length; i += 500) { const { error } = await sb.from("dhimma_decl").insert(G.slice(i, i + 500).map((r) => ({ kind: st.kind, person_id: r.id, decl_type: t, decl_date: d, batch })));
-          if (error) { if (i) await sb.from("dhimma_decl").delete().eq("batch", batch); alertBox("التسجيل ما تمّش: " + error.message); $("#dcGo").disabled = false; return; } }
-        sel = new Set(); load(); };
-      if ($("#dcUn")) $("#dcUn").onclick = async () => { if (!confirm(`تراجع عن تسجيل ${B.length} إقرار «${last.decl_type}» بتاريخ ${dm(last.decl_date)}؟`)) return; const { error } = await sb.from("dhimma_decl").delete().eq("batch", last.batch); if (error) return alertBox("التراجع ما تمّش: " + error.message); load(); }; };
+      $("#dcB").querySelectorAll("[data-m]").forEach((b) => { b.onclick = () => { const [k, id] = b.dataset.m.split("|"), r = rows.find((x) => x.id === +id); if (r) toggle(r, k, b); }; }); };
+    const typeOf = (k) => (k === "ask" ? DH_ASK : DH_T[st.t]), nameOf = (k) => (k === "ask" ? "اتبعتله مطالبة" : "جاب الإقرار");
+    const say = (h) => { if ($("#dcM")) $("#dcM").innerHTML = h; };
+    const errTxt = (e) => (/decl_type_check/.test(e.message) ? "شغّل ملف 177_dhimma.sql تاني في Supabase (النسخة الجديدة)." : /row-level|permission/i.test(e.message) ? "مش من صلاحياتك." : e.message);
+    const theDate = () => { const d = $("#dcRd").value; if (!D(d)) { alertBox("اكتب التاريخ الأول."); return null; } if (d > day) { alertBox("التاريخ في المستقبل."); return null; } return d; };
+    // ليه الاسم ده ما ينفعش يتسجل بالتاريخ ده
+    const why = (r, k, d) => { const from = st.t === "end" ? r.end : r.hire; return D(from) && d < from ? `التاريخ قبل ${st.t === "end" ? "انتهاء الخدمة" : "التعيين"}` : r.decls.some((x) => x.decl_type === typeOf(k) && x.decl_date === d) ? "متسجل بنفس التاريخ" : ""; };
+    const put = async (R0, k, d) => { const batch = crypto.randomUUID(), out = [];
+      for (let i = 0; i < R0.length; i += 500) { const { data, error } = await sb.from("dhimma_decl").insert(R0.slice(i, i + 500).map((r) => ({ kind: st.kind, person_id: r.id, decl_type: typeOf(k), decl_date: d, batch }))).select("id,person_id,decl_type,decl_date,batch,created_at");
+        if (error) { if (i) await sb.from("dhimma_decl").delete().eq("batch", batch); throw error; } out.push(...data); } decls.push(...out); };
+    // ضغطة على المربع: تحط العلامة بالتاريخ المكتوب فوق، وضغطة تانية تشيلها
+    async function toggle(r, k, b) { const x = r[k];
+      if (x) { if (!confirm(`تشيل علامة «${nameOf(k)}» (${dm(x.decl_date)}) من ${r.name}؟`)) return; b.disabled = true; const { data, error } = await sb.from("dhimma_decl").delete().eq("id", x.id).select("id"); if (error || !data.length) { b.disabled = false; return alertBox("العلامة ما اتشالتش: " + (error ? errTxt(error) : "حدّث الصفحة وجرّب تاني.")); } decls = decls.filter((z) => z.id !== x.id); calc(); return say(`اتشالت علامة «${nameOf(k)}» من ${esc(r.name)}`); }
+      const d = theDate(); if (!d) return; const w = why(r, k, d); if (w) return alertBox(`${r.name}: ${w}.`); b.disabled = true;
+      try { await put([r], k, d); } catch (e) { b.disabled = false; return alertBox("العلامة ما اتسجلتش: " + errTxt(e)); }
+      calc(); const n = rows.find((z) => z.id === r.id); say(n && n[k] ? `✓ ${esc(r.name)}: ${nameOf(k)} ${dm(d)}` : `اتسجل لـ ${esc(r.name)} بتاريخ ${dm(d)}. التاريخ ده تبع دورة تانية، فموعده اتحسب من جديد`); }
+    const recBar = () => { const el = $("#dcR"); if (noSql) { el.innerHTML = `<div class="msg err">علامات «اتبعتله مطالبة» و«جاب الإقرار» وكشف نهاية الخدمة محتاجين تشغيل ملف 177_dhimma.sql مرة واحدة في Supabase. المواعيد المعروضة محسوبة من تاريخ التعيين الفعلي.</div>`; return; }
+      if (!W) { el.innerHTML = ""; return; } const cur = $("#dcRd") ? $("#dcRd").value : day, cnt = new Map(); decls.forEach((x) => { if (x.batch) cnt.set(x.batch, (cnt.get(x.batch) || 0) + 1); });
+      const last = decls.filter((x) => cnt.get(x.batch) > 1).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      el.innerHTML = `<div style="border:1px solid #d0d5dd;border-radius:10px;padding:10px;margin:8px 0"><div class="hint" style="margin-bottom:6px">اضغط على المربع ☐ قدام الاسم تتحط علامة ✓ بالتاريخ ده، واضغط عليها تاني تتشال.</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label>تاريخ العلامة<input type="date" id="dcRd" max="${day}" value="${esc(cur)}"></label><button class="btn light" data-all="ask">✓ اتبعتله مطالبة لكل المعروضين</button><button class="btn light" data-all="done">✓ جاب الإقرار لكل المعروضين</button>
+        ${last ? `<button class="btn light" id="dcUn">↩ تراجع عن آخر تسجيل جماعي: ${esc(last.decl_type)} ${dm(last.decl_date)} (${fmt(cnt.get(last.batch))})</button>` : ""}</div><div id="dcM" style="margin-top:6px;font-weight:bold;color:#067647"></div></div>`;
+      el.querySelectorAll("[data-all]").forEach((b) => { b.onclick = async () => { const k = b.dataset.all, d = theDate(); if (!d) return; const P = view().filter((r) => !r[k]), G = P.filter((r) => !why(r, k, d)), bad = P.filter((r) => why(r, k, d)), nm = (A) => A.slice(0, 10).map((r) => "• " + r.name).join("\n") + (A.length > 10 ? `\n… و${A.length - 10} غيرهم` : ""), sk = bad.length ? `\n\nهيتسابوا (${bad.length}) لأن التاريخ مش مناسب ليهم:\n${nm(bad)}` : "";
+        if (!G.length) return alertBox("مفيش حد يتسجل." + sk); if (!confirm(`علامة «${nameOf(k)}» بتاريخ ${dm(d)} لـ ${G.length} من المعروضين:\n${nm(G)}${sk}`)) return; b.disabled = true;
+        try { await put(G, k, d); } catch (e) { b.disabled = false; return alertBox("التسجيل ما تمّش: " + errTxt(e)); } recBar(); calc(); say(`✓ اتسجل لـ ${fmt(G.length)}`); }; });
+      if ($("#dcUn")) $("#dcUn").onclick = async () => { const n = cnt.get(last.batch); if (!confirm(`تراجع عن تسجيل «${last.decl_type}» بتاريخ ${dm(last.decl_date)} لـ ${n}؟`)) return; const { error } = await sb.from("dhimma_decl").delete().eq("batch", last.batch); if (error) return alertBox("التراجع ما تمّش: " + errTxt(error)); decls = decls.filter((x) => x.batch !== last.batch); recBar(); calc(); say("تم التراجع ✓"); }; };
     const EC = "id,full_name,national_id,work_entity,job_title,appointment_date,birth_date", FC = "id,nid,name,title_prefix,rank,rank_kind,college,dept,status,archived,hire_date,birth_date,pension_date";
     // بيانات الأشخاص بالخدمة بنفس الشكل للنوعين. lim = شرط قاعدة البيانات عشان ما نحمّلش الكل
     const people = async (lim) => (st.kind === "fac" ? (await fetchAll("fac_people", FC, (q) => lim(q.eq("archived", false)))).filter(facActive)
@@ -3600,34 +3611,34 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           const got = new Set(L.map((r) => r.id)), more = [...by.keys()].filter((id) => !got.has(id) && dhIn(null, by.get(id), y, defY, c));   // اللي إقرارهم المتسجل بيخلّي موعدهم السنة دي
           for (let i = 0; i < more.length; i += 150) L.push(...await people((q) => q.in("id", more.slice(i, i + 150)))); }
       } catch (err) { if (my === tok && $("#dcB")) $("#dcB").innerHTML = `<div class="msg err">تعذّر التحميل: ${esc(err.message || String(err))}</div>`; return; }
-      if (my !== tok || !$("#dcB")) return; decls = DL;
+      if (my !== tok || !$("#dcB")) return; decls = DL; raw = L; $("#dcP").disabled = $("#dcX").disabled = false; recBar(); calc(); };
+    // المواعيد والعلامات من البيانات المحمّلة (من غير تحميل جديد)
+    const calc = () => { const y = +st.y, by = new Map(), L = raw.map((r) => ({ ...r })); decls.forEach((x) => (by.get(x.person_id) || by.set(x.person_id, []).get(x.person_id)).push(x));
       const plus2 = (d) => { const a = D(d), x = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 2, 1)), m = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); x.setUTCDate(Math.min(a.getUTCDate(), m)); return iso(x); };
       nohire = st.t === "end" ? [] : L.filter((r) => !D(r.hire) && !(by.get(r.id) || []).length);
       rows = L.map((r) => { r.decls = by.get(r.id) || []; const N = [];
         if (st.t === "per") { const x = st.y === "all" ? dhNext(r.hire, r.decls, defY, c) : dhIn(r.hire, r.decls, y, defY, c); if (!x) return null; Object.assign(r, x); r.dueY = x.y || y; r.dueT = `يناير ${r.due}`;
           if (!r.base && r.first && +r.hire.slice(5, 7) >= 11) N.push(`لو إقرار البداية اتقدم في ${+r.hire.slice(0, 4) + 1}، الموعد يبقى يناير ${r.due + 1}`);
           if (r.pen && r.pen < `${r.dueY}-01-01`) N.push(`بلوغ المعاش ${dm(r.pen)} قبل الموعد`); }
-        else { const from = st.t === "start" ? r.hire : r.end; if (!D(from)) return null; const to = plus2(from), dn = r.decls.filter((x) => x.decl_type === DH_T[st.t] && x.decl_date >= from).map((x) => x.decl_date).sort()[0]; r.due = to; r.dueT = dm(to); r.done = dn || ""; r.late = !dn && to < day; if (dn && dn > to) N.push("اتقدم بعد الميعاد"); if (r.reason) N.push(r.reason); }
+        else { const from = st.t === "start" ? r.hire : r.end; if (!D(from)) return null; const to = plus2(from), pk = (t) => r.decls.filter((x) => x.decl_type === t && x.decl_date >= from).sort((a, b) => a.decl_date.localeCompare(b.decl_date))[0] || null, dn = pk(DH_T[st.t]); r.due = to; r.dueT = dm(to); r.done = dn; r.ask = pk(DH_ASK); r.late = !dn && to < day; if (dn && dn.decl_date > to) N.push("اتقدم بعد الميعاد"); if (r.reason) N.push(r.reason); }
         if (r.hire > day) N.push("راجع تاريخ التعيين: في المستقبل"); else if (r.birth && r.hire && iso(addY(D(r.birth), 16)) > r.hire) N.push("راجع تاريخ التعيين: السن أقل من 16"); r.note = N.join(" — "); return r; })
         .filter(Boolean).sort((a, b) => (st.t !== "per" ? a.due.localeCompare(b.due) : st.y === "all" ? a.due - b.due : 0) || a.ent.localeCompare(b.ent, "ar") || a.sub.localeCompare(b.sub, "ar") || a.name.localeCompare(b.name, "ar"));
-      const ids = new Set(rows.map((r) => r.id)); sel = new Set([...sel].filter((x) => ids.has(x)));
       const E = [...new Set(rows.map((r) => r.ent).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar")); if (st.ent && !E.includes(st.ent)) st.ent = "";
       $("#dcE").innerHTML = `<option value="">الكل</option>${E.map((x) => `<option ${x === st.ent ? "selected" : ""}>${esc(x)}</option>`).join("")}`;
-      $("#dcP").disabled = $("#dcX").disabled = false; recBar(); draw(); };
+      draw(); };
     $("#dcQ").value = st.q;
-    $("#dcK").querySelectorAll("[data-k]").forEach((a) => { a.onclick = () => { if (st.kind === a.dataset.k) return; st.kind = a.dataset.k; st.ent = ""; sel = new Set(); load(); }; });
-    $("#dcT").onchange = (e) => { st.t = e.target.value; st.y = String(st.t === "per" ? defY : cy); sel = new Set(); load(); }; $("#dcY").onchange = (e) => { st.y = e.target.value; load(); };
-    // التحديد بيتمسح مع كل فلترة، عشان ما يتسجلش حد مش ظاهر قدامك
-    const flt = (k, v) => { st[k] = v; sel = new Set(); draw(); }; $("#dcS1").onchange = (e) => flt("s", e.target.value); $("#dcE").onchange = (e) => flt("ent", e.target.value);
+    $("#dcK").querySelectorAll("[data-k]").forEach((a) => { a.onclick = () => { if (st.kind === a.dataset.k) return; st.kind = a.dataset.k; st.ent = ""; load(); }; });
+    $("#dcT").onchange = (e) => { st.t = e.target.value; st.y = String(st.t === "per" ? defY : cy); load(); }; $("#dcY").onchange = (e) => { st.y = e.target.value; load(); };
+    const flt = (k, v) => { st[k] = v; draw(); }; $("#dcS1").onchange = (e) => flt("s", e.target.value); $("#dcE").onchange = (e) => flt("ent", e.target.value);
     let tm; $("#dcQ").oninput = (e) => { clearTimeout(tm); st.q = e.target.value; tm = setTimeout(() => { if ($("#dcB") && rows.length) flt("q", st.q); }, 250); };
     const title = () => `إقرار الذمة المالية (${DH_T[st.t]}) - ${KN[st.kind]} - ${st.y === "all" ? "الموعد القادم" : (st.t === "per" ? "يناير " : "") + st.y}`;
-    $("#dcX").onclick = () => downloadCsv(title(), ["م", "الاسم", "الرقم القومي", ...(st.kind === "fac" ? ["الكلية", "القسم"] : ["جهة العمل"]), "الوظيفة", ...H()], view().map((r, i) => [i + 1, r.name, "\t" + (r.nid || ""), ...(st.kind === "fac" ? [r.ent, r.sub] : [r.ent]), r.job, ...V(r)]));
+    $("#dcX").onclick = () => downloadCsv(title(), ["م", "الاسم", "الرقم القومي", ...(st.kind === "fac" ? ["الكلية", "القسم"] : ["جهة العمل"]), "الوظيفة", ...H(), "اتبعتله مطالبة", "جاب الإقرار", "ملاحظات"], view().map((r, i) => [i + 1, r.name, "\t" + (r.nid || ""), ...(st.kind === "fac" ? [r.ent, r.sub] : [r.ent]), r.job, ...V(r), r.ask ? dm(r.ask.decl_date) : "لا", r.done ? dm(r.done.decl_date) : "لا", r.note]));
     $("#dcP").onclick = () => { const w = openDoc(title()); if (!w) return; const L = view();
       fillDoc(w, title(), [`<div class="pg"><style>table.d{width:100%}table.d thead{display:table-header-group}table.d tr{page-break-inside:avoid}</style>
         <table class="lh"><tr><td><img src="${LOGO()}" style="height:20mm"><br><b>الإدارة العامة لعمليات الموارد البشرية</b><br>إدارة وثائق الخدمة</td></tr></table>
         <div class="t" style="font-size:15pt">كشف المطالبة بإقرار الذمة المالية (${DH_T[st.t]})<br>${esc(KN[st.kind])}${st.ent ? " — " + esc(st.ent) : ""} — ${st.y === "all" ? "الموعد القادم لكل شخص" : st.t === "per" ? "يناير " + st.y : (st.t === "start" ? "المعينون في " : "المنتهية خدمتهم في ") + st.y}</div>
-        <table class="d r"><thead><tr><th>م</th><th>الاسم</th><th>الرقم القومي</th><th>${st.kind === "fac" ? "الكلية / القسم" : "جهة العمل"}</th><th>الوظيفة</th>${H().map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>
-        ${L.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.nid || "")}</td><td>${esc([r.ent, r.sub].filter(Boolean).join(" / "))}</td><td>${esc(r.job)}</td>${V(r).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+        <table class="d r"><thead><tr><th>م</th><th>الاسم</th><th>الرقم القومي</th><th>${st.kind === "fac" ? "الكلية / القسم" : "جهة العمل"}</th><th>الوظيفة</th>${H().map((h) => `<th>${h}</th>`).join("")}<th>اتبعتله مطالبة</th><th>جاب الإقرار</th><th>ملاحظات</th></tr></thead><tbody>
+        ${L.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.nid || "")}</td><td>${esc([r.ent, r.sub].filter(Boolean).join(" / "))}</td><td>${esc(r.job)}</td>${V(r).map((v) => `<td>${esc(v)}</td>`).join("")}<td class="c">${yn(r.ask)}</td><td class="c">${yn(r.done)}</td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table>
         <p><b>الإجمالي: ${L.length}</b></p><table class="sg"><tr><td>تحرر في ${dm(day)}</td><td>يعتمد،،،<br>${esc(docSet("dg_title"))}<br>( أ/ ${esc(docSet("dg_name"))} )</td></tr></table></div>`], { landscape: true }); };
     if ($("#dcS")) $("#dcS").onsubmit = async (e) => { e.preventDefault(); const a = String(+e.target.a.value), b = String(+e.target.b.value);
       if (!confirm(`المواعيد الدورية هتتحسب من جديد لكل الناس: تعيين 2020 ← يناير ${2020 + +a}، ودوري 2026 ← يناير ${2026 + +b}. معاك رأي الشؤون القانونية؟`)) return;
