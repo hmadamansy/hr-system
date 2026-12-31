@@ -7487,6 +7487,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   // ---------- حسابات مشتركة على بيانات هيئة التدريس
   const facActive = (p) => !p.archived && (p.status || "بالخدمة") === "بالخدمة";
   const facTitleRank = (p) => p.rank || "";
+  // إنهاء الخدمة: قاعدة واحدة لكل الشاشات. المسحوب واللي رجع للخدمة مايتحسبش، والمستبقى تاريخ تركه الفعلي بعد نهاية الاستبقاء
+  const facTermLive = (r) => !r.archived && !r.withdrawn_date && !r.reinstated_date, facExit = (r) => (r.keep_until ? addDaysTo(r.keep_until, 1) : r.termination_date || "");
+  const facTerms = (L, day) => (L || []).filter(facTermLive).map((r) => ({ ...r, termination_date: facExit(r) })).filter((r) => !day || !r.termination_date || r.termination_date <= day);
+  const facPromos = (L, day) => (L || []).filter((r) => !r.archived && !r.withdrawn_date && r.promo_kind !== "لقب علمي" && (!day || !r.effective_date || r.effective_date <= day));   // ترقيات بدرجة (اللقب العلمي مالوش درجة)
+  const facNoNid = (L) => { const M = new Map(); L.filter((p) => !p.nid).forEach((p) => { const k = norm(p.name); M.set(k, [...(M.get(k) || []), p]); }); return (nid, name) => { const b = facNidBirth(nid), c = (M.get(norm(name)) || []).filter((p) => !p.birth_date || p.birth_date === b); return c.length === 1 ? c[0] : null; }; };
+  const facEmer = (F, id) => ((F && F.termBy && F.termBy.get(id)) || []).find((r) => r.after_kind === "متفرغ");
+  const facKeepTxt = (r, day) => { const x = facExit(r); if (!x || x <= day) return ""; const a = !r.termination_date || r.termination_date <= day ? "" : `يبلغ سن المعاش ${dm(r.termination_date)}، و`; return r.keep_until ? `${a}مستبقى حتى ${dm(r.keep_until)}، ومتفرغ من ${dm(x)}` : `متفرغ من ${dm(x)}`; };
+  function facKeptList(F, day) { const lv = new Map(); F.leaves.forEach((l) => (lv.get(l.person_id) || lv.set(l.person_id, []).get(l.person_id)).push(l)); return F.people.filter((p) => facActive(p) && p.rank_kind !== "متفرغ" && (facPension(p, lv.get(p.id), day) || {}).state === "kept"); }
   const facSeniority = (p) => (p.rank_kind === "لقب علمي" ? (p.title_date || p.rank_date) : p.rank_date) || "";
   const facGradeRank = (p) => { const g = facRankOf(p.grade).rank; return FAC_RANKS.includes(g) ? g : (FAC_RANKS.includes(p.rank) ? p.rank : ""); };
   const facFullName = (p) => `${p.title_prefix ? p.title_prefix + " " : ""}${p.name}`;
@@ -7516,15 +7524,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   let FAC = null;
   async function facLoad(force) {
     if (!force && FAC && Date.now() - FAC.t < 45000) return FAC;
-    let [people, leaves, maps, vac, posts] = await Promise.all([
+    let [people, leaves, maps, vac, posts, terms] = await Promise.all([
       fetchAll("fac_people", "*", (q) => q.eq("archived", false)), fetchAll("fac_leaves", "*", (q) => q.eq("archived", false)).catch(() => []),
       sb.from("fac_dept_map").select("*").then((r) => r.data || [], () => []), fetchAll("fac_vacancies", "*", null).catch(() => []),
-      fetchAll("academic_posts", "*", (q) => q.eq("archived", false)).catch(() => [])]);
+      fetchAll("academic_posts", "*", (q) => q.eq("archived", false)).catch(() => []), fetchAll("fac_terminations", "*", (q) => q.eq("archived", false)).catch(() => [])]);
+    people.forEach((p) => { if (p.nid == null) p.nid = ""; });   // معيّن جديد لسه رقمه القومي ناقص
+    const termBy = new Map(); terms.filter(facTermLive).sort((a, b) => (b.termination_date || "").localeCompare(a.termination_date || "")).forEach((r) => (termBy.get(r.person_id) || termBy.set(r.person_id, []).get(r.person_id)).push(r));
     const byId = new Map(people.map((p) => [p.id, p])), overrides = {}; maps.forEach((m) => { overrides[m.dept_key] = m.college; });
     const postBy = new Map(); const day = today();
     posts.forEach((r) => { if (r.left_date || (r.start_date && r.start_date > day) || (r.end_date && r.end_date < day)) return; const k = norm(facSplitName(r.name)[1]); (postBy.get(k) || postBy.set(k, []).get(k)).push(r); });
     const lvWd = leaves.filter((l) => l.withdrawn_date); leaves = leaves.filter((l) => !l.withdrawn_date);
-    FAC = { t: Date.now(), people, leaves, lvWd, byId, overrides, vac, posts, postBy, maps };
+    FAC = { t: Date.now(), people, leaves, lvWd, byId, overrides, vac, posts, postBy, maps, terms, termBy };
     return FAC;
   }
   const facColleges = (F) => [...new Set(F.people.map((p) => p.college).filter(Boolean))].sort(facCmpAr);
@@ -7532,7 +7542,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const facPostOf = (F, p) => (F.postBy.get(norm(p.name)) || []).filter((r) => !r.faculty || !p.college || norm(r.faculty).includes(norm(p.college).replace(/^كليه /, "")) || norm(p.college).includes(norm(r.faculty).replace(/^كليه /, "")) || norm(acadHome(r)) === norm(p.college));
   const facStatusTxt = (F, p, day) => {
     const L = facOnLeave(F.leaves, p.id, day).map(facLeaveTxt), P = facPostOf(F, p).map((r) => `${r.post_type}${r.end_date ? " حتى " + dm(r.end_date) : ""}`);
-    return [...L, ...P];
+    const T = F.termBy.get(p.id) || [], k = facActive(p) ? facEmer(F, p.id) : null, E = facActive(p) ? [] : T.filter((r) => r.after_kind !== "متفرغ").slice(0, 1).map((r) => `${r.termination_type || "إنهاء خدمة"}${r.termination_date ? " " + dm(r.termination_date) : " (التاريخ محتاج استكمال)"}`);
+    return [...(p.nid ? [] : [(p.extra && p.extra.todo) || "محتاج استكمال الرقم القومي"]), ...E, ...(k && facKeepTxt(k, day) ? [facKeepTxt(k, day)] : []), ...L, ...P];
   };
   const facSel = (name, opts, cur, all) => `<select name="${name}">${all === false ? "" : `<option value="">${all || "الكل"}</option>`}${opts.map((o) => `<option ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   const facTabsStrip = (tab) => `<div class="tabs no-print">${FAC_TABS.filter(([t]) => facTabOk(t)).map(([t, l, href]) => `<a class="tab ${t === tab ? "on" : ""}" href="${href || "#/fac?t=" + t}">${l}</a>`).join("")}</div>`;
@@ -7566,7 +7577,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const lv = act.map((p) => [p, facOnLeave(F.leaves, p.id, day)]).filter(([, l]) => l.length);
     const in60 = F.leaves.filter((l) => l.end_date && l.end_date >= day && l.end_date <= iso(addD(D(day), 60)) && F.byId.get(l.person_id) && facActive(F.byId.get(l.person_id)));
     const cards = [["إجمالي المقيّدين بالخدمة", act.length], ["أعضاء هيئة التدريس (أستاذ / مساعد / مدرس)", staff.length], ["الهيئة المعاونة (مدرس مساعد / معيد)", body.filter((p) => ["مدرس مساعد", "معيد"].includes(p.rank)).length],
-      ["متفرغون", act.filter((p) => p.rank_kind === "متفرغ").length], ["في إجازة / إعارة / ندب حاليًا", lv.length], ["تنتهي خلال 60 يومًا", in60.length], ["بدون كلية محددة", act.filter((p) => !p.college || /يحتاج تحديد/.test(p.college)).length]];
+      ["متفرغون", act.filter((p) => p.rank_kind === "متفرغ").length], ["في إجازة / إعارة / ندب حاليًا", lv.length], ["تنتهي خلال 60 يومًا", in60.length], ["بدون كلية محددة", act.filter((p) => !p.college || /يحتاج تحديد/.test(p.college)).length],
+      ["مستبقون بعد سن المعاش", facKeptList(F, day).length], ["معيّنون جدد محتاجين استكمال", act.filter((p) => !p.nid).length]];
     const recent = F.people.filter((p) => p.hire_date && p.hire_date >= iso(addD(D(day), -365)));
     box.innerHTML = `<div class="stats">${cards.map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">
@@ -7638,14 +7650,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (facW() && $("#pEdit") && /[?&]edit=1/.test(location.hash)) setTimeout(() => { const b = $("#pEdit"); if (b) b.click(); }, 60);
     if (facW()) $("#pEdit").onclick = () => {
       const f = $("#pForm"); f.innerHTML = `<form id="pef" class="card" style="background:#fbf8ee;border-color:var(--gold);padding:16px"><h3 style="margin-top:0">تعديل البيانات</h3><div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
-        ${FAC_FIELDS.map(([l, k, t, o]) => `<label>${l}${facFieldInput(F, p, k, t, o)}</label>`).join("")}</div>
+        ${facNidBirth(p.nid) ? "" : `<label>الرقم القومي (محتاج استكمال)<input name="nid" class="ltr" inputmode="numeric" maxlength="14" value="${esc(p.nid)}"></label>`}${FAC_FIELDS.map(([l, k, t, o]) => `<label>${l}${facFieldInput(F, p, k, t, o)}</label>`).join("")}</div>
         <p class="hint">الرقم القومي أساس: تاريخ الميلاد والنوع ومحافظة الميلاد بتتاخد منه. التعديل بيغيّر الخانات اللي اتغيرت بس.</p><button class="btn">حفظ</button> <button type="button" class="btn light" id="pEc">إلغاء</button> <span id="pEm"></span></form>`;
       $("#pEc").onclick = () => { f.innerHTML = ""; }; facCdBind($("#pef"), facDeptMapFrom(F.people));
       $("#pef").onsubmit = async (e) => { e.preventDefault(); const rec = {};
         FAC_FIELDS.forEach(([, k, t]) => { let v = toEn(e.target[k].value).trim(); if (k === "name") v = e.target[k].value.trim(); if (v === "") v = null; if (t === "date" && v && !facDate(v)) v = p[k]; if ((p[k] ?? null) !== v) rec[k] = v; });
         if (rec.name === null) { $("#pEm").textContent = "الاسم مطلوب."; return; }
+        const nv = e.target.nid ? toEn(e.target.nid.value).replace(/\D/g, "") : "";
+        if (nv && nv !== p.nid) { const w = fpNidMsg(nv, ""), dup = F.people.find((x) => x.id !== id && x.nid === nv); if (w || dup) { $("#pEm").innerHTML = `<span style="color:#b42318">${esc(w || `الرقم ده متسجل باسم «${dup.name}»`)}</span>`; return; } Object.assign(rec, fpNidRec(nv), { extra: fpDone(p.extra) }); }
         if (!Object.keys(rec).length) { f.innerHTML = ""; return; }
         rec.updated_at = new Date().toISOString(); const { error } = await sb.from("fac_people").update(rec).eq("id", id);
+        if (!error && rec.name) for (const r of facPostOf(F, p)) if (r.name.includes(p.name)) await sb.from("academic_posts").update({ name: r.name.replace(p.name, rec.name) }).eq("id", r.id);   // المناصب مربوطة بالاسم
         if (error) { $("#pEm").innerHTML = `<span style="color:#b42318">تعذّر الحفظ: ${esc(error.message)}</span>`; return; } FAC = null; route(); };
     };
   }
@@ -7751,7 +7766,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <div class="no-print" style="margin:6px 0 10px">${fmt(L.length)} سجل — <button class="btn light" id="lx1">PDF / Word</button> <button class="btn light" id="lx2">Excel</button></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">${cnt.length ? hbars("ملخص النتائج", cnt) : ""}${scnt.length ? hbars("حسب الحالة", scnt, "#2e8b57") : ""}</div>
       ${L.length ? `<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${L.slice(0, 400).map((l, i) => { const r = row(l), st = facLvState(F, l, day);
-        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${l.person_id}"><b>${esc(r[0])}</b></a>${F.byId.get(l.person_id) && !facActive(F.byId.get(l.person_id)) ? ` <span class="badge" style="background:#7f8c8d;color:#fff;font-size:11px">${esc(F.byId.get(l.person_id).status || "غير بالخدمة")}</span>` : ""}<div><span class="badge" style="background:${st.c};color:#fff;font-size:11px">${esc(st.t)}</span></div>${W ? `<div class="no-print" style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap"><button class="btn light sm" data-a="edit" data-le="${l.id}">تعديل</button><button class="btn light sm" data-a="renew" data-le="${l.id}">تجديد</button>${l.return_date ? "" : `<button class="btn light sm" data-a="ret" data-le="${l.id}">رجع واستلم العمل</button>`}${l.withdrawn_date ? "" : `<button class="btn light sm" data-a="wd" data-le="${l.id}" style="color:#7a271a">سحب القرار</button>`}<button class="btn light sm" data-a="arc" data-le="${l.id}">أرشفة</button></div>` : ""}</td>${r.slice(1).map((x, j) => `<td ${j >= 7 ? 'class="num"' : ""}>${esc(x)}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>${L.length > 400 ? `<p class="hint">معروض أول 400 من ${fmt(L.length)} — التصدير بيشمل الكل.</p>` : ""}` : `<div class="empty">لا توجد سجلات.</div>`}`;
+        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${l.person_id}"><b>${esc(r[0])}</b></a>${facClip(l.person_id, l)}${F.byId.get(l.person_id) && !facActive(F.byId.get(l.person_id)) ? ` <span class="badge" style="background:#7f8c8d;color:#fff;font-size:11px">${esc(F.byId.get(l.person_id).status || "غير بالخدمة")}</span>` : ""}<div><span class="badge" style="background:${st.c};color:#fff;font-size:11px">${esc(st.t)}</span></div>${W ? `<div class="no-print" style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap"><button class="btn light sm" data-a="edit" data-le="${l.id}">تعديل</button><button class="btn light sm" data-a="renew" data-le="${l.id}">تجديد</button>${l.return_date ? "" : `<button class="btn light sm" data-a="ret" data-le="${l.id}">رجع واستلم العمل</button>`}${l.withdrawn_date ? "" : `<button class="btn light sm" data-a="wd" data-le="${l.id}" style="color:#7a271a">سحب القرار</button>`}<button class="btn light sm" data-a="arc" data-le="${l.id}">أرشفة</button></div>` : ""}</td>${r.slice(1).map((x, j) => `<td ${j >= 7 ? 'class="num"' : ""}>${esc(x)}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>${L.length > 400 ? `<p class="hint">معروض أول 400 من ${fmt(L.length)} — التصدير بيشمل الكل.</p>` : ""}` : `<div class="empty">لا توجد سجلات.</div>`}`;
+    facClips(box);
     $("#lvfl").onsubmit = (e) => { e.preventDefault(); location.hash = "#/fac?t=leaves&" + new URLSearchParams(new FormData(e.target)); };
     const sub = [kind, typ, dir, col, dst && "جهة: " + dst, from && "من " + dm(from), to && "إلى " + dm(to), now && "ساري اليوم", stf && (STS.find((x) => x[0] === stf) || [])[1]].filter(Boolean).join(" — ");
     $("#lx1").onclick = () => facPrint("بيان الإجازات والإعارات والانتدابات", [reportPage({ key: "faculty", title: "بيان الإجازات والإعارات والانتدابات — هيئة التدريس", sub: sub || `حتى ${dm(day)}`, cols: H2, rows: L.map(row2) })], { landscape: true });
@@ -7947,12 +7963,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const [yy, mm] = M.split("-").map(Number), S = `${M}-01`, E = iso(new Date(Date.UTC(yy, mm, 1))), Eshow = dm(E);
     host.innerHTML = `<h3>البيان الشهري بالدرجات الخالية</h3><div class="empty">جاري الحساب…</div>`;
     const get = (t) => fetchAll(t, "*", (q) => q.eq("archived", false)).catch(() => []);
-    const [terms, promos] = await Promise.all([get("fac_terminations"), get("fac_promotions")]);
+    const [terms, promos] = await Promise.all([get("fac_terminations").then((L) => facTerms(L, today())), get("fac_promotions").then((L) => facPromos(L, today()))]);
     const rk = (p) => (p ? facGradeRank(p) : "");
     const base = F.people.filter((p) => p.rank_kind !== "متفرغ" && p.college);
     const occNow = {}, ranks = FAC_RANKS; ranks.forEach((r) => { occNow[r] = base.filter((p) => facActive(p) && rk(p) === r).length; });
     const inR = (d, a, b) => d && d >= a && d < b;
-    const T = terms.filter((t) => { const p = F.byId.get(t.person_id); return p && p.rank_kind !== "متفرغ"; });
+    const T = terms.filter((t) => { const p = F.byId.get(t.person_id); return p && t.termination_date && (p.rank_kind !== "متفرغ" || t.after_kind === "متفرغ"); });
     const hires = (r, a, b) => base.filter((p) => rk(p) === r && inR(p.hire_date, a, b) && (b !== "9999" || facActive(p)));
     const occAt = (t, r) => occNow[r] - base.filter((p) => facActive(p) && rk(p) === r && p.hire_date && p.hire_date >= t).length
       - promos.filter((x) => x.to_rank === r && x.effective_date >= t && F.byId.has(x.person_id)).length
@@ -8062,6 +8078,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function facNidBirth(n) { if (!/^[23]\d{13}$/.test(n || "")) return null; const y = (n[0] === "2" ? 1900 : 2000) + +n.slice(1, 3); return facDate(`${y}-${n.slice(3, 5)}-${n.slice(5, 7)}`); }
   // حالة عضو عدّى تاريخ المعاش: past = لازم يبقى متفرغ | kept = مستبقى لحد 31/7 (بلغ السن بعد بدء الدراسة وهو مش في إجازة) | null = لسه ماعدّاش
   function facPension(p, leaves, day) {
+    const K = typeof FAC === "undefined" || !FAC ? null : facEmer(FAC, p.id);   // فيه قرار: هو اللي يمشي، مش الحساب
+    if (K && K.termination_date) return K.termination_date > day ? null : facExit(K) > day ? { state: "kept", end: K.keep_until } : { state: "past", end: facExit(K), why: `حسب القرار ${K.decision_no || ""}` };
     const Dt = p.pension_date; if (!Dt || Dt >= day) return null;
     const Y = facAcadYear(Dt), S = facStudyStart(Y), end = `${Y + 1}-07-31`;
     if (!S || Dt < S) return { state: "past", end: Dt, why: S ? "بلغ السن قبل بدء الدراسة" : "" };
@@ -8215,11 +8233,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       ["بدون تاريخ شغل الدرجة (الأقدمية)", act.filter((p) => !p.rank_date && p.rank_kind !== "متفرغ"), (p) => p.rank],
       ["بدون تاريخ تعيين", act.filter((p) => !p.hire_date), (p) => p.rank],
       ["تاريخ شغل الدرجة قبل تاريخ التعيين", act.filter((p) => p.rank_date && p.hire_date && p.rank_date < p.hire_date), (p) => `${dm(p.rank_date)} < ${dm(p.hire_date)}`],
-      ["تاريخ الميلاد لا يطابق الرقم القومي", act.filter((p) => { const n = p.nid; if (!/^[23]\d{13}$/.test(n)) return true; const y = (n[0] === "2" ? 1900 : 2000) + +n.slice(1, 3); return p.birth_date !== facDate(`${y}-${n.slice(3, 5)}-${n.slice(5, 7)}`); }), (p) => dm(p.birth_date)],
+      ["تاريخ الميلاد لا يطابق الرقم القومي", act.filter((p) => { const n = p.nid; if (!n) return false; if (!/^[23]\d{13}$/.test(n)) return true; const y = (n[0] === "2" ? 1900 : 2000) + +n.slice(1, 3); return p.birth_date !== facDate(`${y}-${n.slice(3, 5)}-${n.slice(5, 7)}`); }), (p) => dm(p.birth_date)],
       ["تجاوز تاريخ المعاش ولسه «بالخدمة» (غير متفرغ)", act.filter((p) => (pst.get(p.id) || {}).state === "past"), (p) => dm(p.pension_date) + ((pst.get(p.id).why) ? " — " + pst.get(p.id).why : "")],
       ["مستبقى لنهاية العام الجامعي (بلغ السن بعد بدء الدراسة)", act.filter((p) => (pst.get(p.id) || {}).state === "kept"), (p) => `بلغ ${dm(p.pension_date)} — يستمر حتى ${dm(pst.get(p.id).end)}`],
       ["إجازة/إعارة/ندب بدون تاريخ نهاية", F.leaves.filter((l) => !l.end_date && !l.return_date && F.byId.get(l.person_id) && facActive(F.byId.get(l.person_id))).map((l) => F.byId.get(l.person_id)), (p) => p.college || ""],
-      ["بدون رقم موبايل", act.filter((p) => !p.phone), (p) => p.college || ""], ["بدون مؤهل مسجل", act.filter((p) => !p.qualification), (p) => p.college || ""]];
+      ["بدون رقم موبايل", act.filter((p) => !p.phone), (p) => p.college || ""], ["بدون مؤهل مسجل", act.filter((p) => !p.qualification), (p) => p.college || ""],
+      ["معيّنون جدد وأعضاء رقمهم القومي ناقص", act.filter((p) => !p.nid), (p) => [p.college, p.source].filter(Boolean).join(" — ")], ["إنهاء خدمة من غير تاريخ (محتاج استكمال من القرار)", F.people.filter((p) => (F.termBy.get(p.id) || []).some((r) => !r.termination_date)), (p) => ((F.termBy.get(p.id) || []).find((r) => !r.termination_date) || {}).termination_type || ""],
+      ["بدون تاريخ معاش", act.filter((p) => !p.pension_date && p.rank_kind !== "متفرغ"), (p) => (p.birth_date ? "مواليد " + dm(p.birth_date) : "")],
+      ["منتهية خدمته ومنصبه الأكاديمي لسه ساري", F.people.filter((p) => !facActive(p) && facPostOf(F, p).length), (p) => facPostOf(F, p).map((r) => r.post_type).join("، ")]];
   }
   function facDq(box, F, params) {
     const checks = facChecks(F), sel = +(params.get("c") ?? -1), mapRows = countBy(F.people.filter((p) => facActive(p) && !p.college && p.dept), (p) => p.dept).filter(([k]) => k !== "غير محدد");
@@ -8430,8 +8451,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       let built; try { built = facBuild(await Promise.all(files.map(async (f) => facParseHtml(await f.text()))), F.overrides); } catch (er) { m.innerHTML = `<span style="color:#b42318">تعذّر قراءة الملفات: ${esc(er.message)}</span>`; return; }
       if (!built.people.length) { m.innerHTML = `<span style="color:#b42318">مفيش بيانات أعضاء في الملفات دي (محتاج الملف الكبير).</span>`; return; }
       const exist = new Map(F.people.map((p) => [p.nid, p])), toIns = [], toUpd = [], lvKey = new Set(F.leaves.map((l) => `${F.byId.get(l.person_id) ? F.byId.get(l.person_id).nid : ""}|${l.kind}|${l.leave_type}|${l.start_date}|${l.end_date}`));
-      built.people.forEach((r) => { const e = exist.get(r.nid); if (!e) { toIns.push(r); return; } const patch = {}; FAC_FILL.forEach((k) => { if ((e[k] == null || e[k] === "") && r[k] != null && r[k] !== "") patch[k] = r[k]; });
-        const ex = Object.assign({}, r.extra, e.extra || {}); if (JSON.stringify(ex) !== JSON.stringify(e.extra || {})) patch.extra = ex; if (Object.keys(patch).length) toUpd.push({ id: e.id, nid: r.nid, patch }); });
+      const late = facNoNid(F.people), byLate = new Map();   // المعيّن الجديد اللي متضاف من القرار من غير رقم: يتكمّل رقمه بدل ما يتكرر
+      built.people.forEach((r) => { let e = exist.get(r.nid), add = null; if (!e && (e = late(r.nid, r.name))) { byLate.set(r.nid, e.id); add = fpNidRec(r.nid); } if (!e) { toIns.push(r); return; } const patch = { ...(add || {}) }; FAC_FILL.forEach((k) => { if ((e[k] == null || e[k] === "") && r[k] != null && r[k] !== "") patch[k] = r[k]; });
+        const ex = Object.assign({}, r.extra, add ? fpDone(e.extra) : e.extra || {}); if (JSON.stringify(ex) !== JSON.stringify(e.extra || {})) patch.extra = ex; if (Object.keys(patch).length) toUpd.push({ id: e.id, nid: r.nid, patch }); });
       const newL = built.leaves.filter((l) => !lvKey.has(`${l.nid}|${l.kind}|${l.leave_type}|${l.start_date}|${l.end_date}`));
       const noCol = toIns.filter((r) => !r.college || /يحتاج/.test(r.college)).length;
       m.innerHTML = ""; $("#fip").innerHTML = `<h4>المعاينة</h4><div class="stats">${[["أعضاء جداد", toIns.length], ["موجودين هيتعبّى الفاضي عندهم", toUpd.length], ["إجازات / إعارات / ندب جديدة", newL.length], ["من غير كلية محددة (من الجداد)", noCol], ["رقم قومي مكرر في الملف", built.dup.length], ["رقم قومي ناقص أو غلط", built.bad.length]].map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
@@ -8439,7 +8461,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         <p><button class="btn gold" id="fia" ${toIns.length + toUpd.length + newL.length ? "" : "disabled"}>تطبيق الاستيراد</button> <span id="fiq"></span></p>`;
       $("#fia").onclick = async () => { const b = $("#fia"), q = $("#fiq"); b.disabled = true; const say = (t) => { q.textContent = t; };
         try {
-          const idByNid = new Map(F.people.map((p) => [p.nid, p.id])); let n = 0;
+          const idByNid = new Map([...F.people.map((p) => [p.nid, p.id]), ...byLate]); let n = 0;
           for (let i = 0; i < toIns.length; i += 300) { const part = toIns.slice(i, i + 300); const { data, error } = await sb.from("fac_people").insert(part).select("id,nid"); if (error) throw error; data.forEach((d) => idByNid.set(d.nid, d.id)); n += part.length; say(`إضافة الأعضاء… ${fmt(n)} من ${fmt(toIns.length)}`); }
           let u = 0; const run = async () => { while (toUpd.length) { const x = toUpd.pop(); const { error } = await sb.from("fac_people").update(Object.assign({ updated_at: new Date().toISOString() }, x.patch)).eq("id", x.id); if (error) throw error; say(`تعبئة الخانات الفاضية… ${fmt(++u)}`); } };
           await Promise.all([run(), run(), run(), run()]);
@@ -8578,11 +8600,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const fw = await facWageOf(p.id); if (fw) e.fac_wage_asof = fw.as_of; else warns.push("إجمالي المرتب مش مسجل للعضو (استورد ملف الأجور من شاشة هيئة التدريس ← الأجور، أو اكتبه بنفسك).");
     const pnm = norm(p.name), posts = (await acadAll).filter((r) => norm(facSplitName(r.name)[1]) === pnm && (!r.faculty || !p.college || norm(r.faculty).includes(norm(p.college).replace(/^كليه /, "")) || norm(p.college).includes(norm(r.faculty).replace(/^كليه /, ""))))
       .map((r) => ({ title: r.post_type, place: [r.department, r.faculty].filter(Boolean).join(" - "), mode: r.mode || "", start_date: r.start_date, end_date: r.end_date, left_date: r.left_date, left_reason: r.left_reason, dec_date: r.decision_date, uni_no: r.uni_no, uni_date: r.uni_date, auth_no: r.auth_no, auth_year: r.auth_year }));
-    const okW = (r) => !r.withdrawn_date, fterms = fter.filter(okW).sort((a, b) => (a.termination_date || "").localeCompare(b.termination_date || "")), fterm = fterms.filter((x) => !x.reinstated_date).slice(-1)[0] || null;
+    const okW = (r) => !r.withdrawn_date, fterms = fter.filter(okW).sort((a, b) => (a.termination_date || "").localeCompare(b.termination_date || "")), fterm = fterms.filter((x) => !x.reinstated_date && x.after_kind !== "متفرغ").slice(-1)[0] || null, fkeep = fterms.find((x) => !x.reinstated_date && x.after_kind === "متفرغ" && facExit(x) > today()); if (fkeep) warns.push(`العضو ${facKeepTxt(fkeep, today())} (قرار ${fkeep.decision_no || "—"}).`);
     if (fterm && (p.status || "بالخدمة") === "بالخدمة") warns.push(`فيه قرار إنهاء خدمة (${fterm.termination_type || ""} بتاريخ ${dm(fterm.termination_date)}) والعضو لسه «بالخدمة»: راجع الحالة.`);
     const fpens = fpen.filter(okW).sort((a, b) => (a.decision_date || "").localeCompare(b.decision_date || "")).map((r) => ({ penalty_type: r.penalty_type, deduction_days: r.deduction_days, reason: r.reason, decision_number: r.decision_no, decision_date: r.decision_date, penalty_date: r.penalty_date, authority_signed_by: r.authority_signed_by, status: r.status, erasure_date: r.erasure_date, orig_decision_date: r.orig_decision_date, notes: r.notes }));
     const fproms = fpro.filter(okW).sort((a, b) => (a.effective_date || "").localeCompare(b.effective_date || "")).map((r) => ({ from_level: r.from_rank, to_level: r.to_rank, effective_date: r.effective_date, decision_number: r.decision_no, decision_date: r.decision_date, authority: r.authority }));
-    const fts = fterms.map((r) => ({ termination_type: r.termination_type, termination_date: r.termination_date, decision_number: r.decision_no, decision_date: r.decision_date, authority: r.authority, reinstated_date: r.reinstated_date, notes: r.notes }));
+    const fts = fterms.filter((r) => r.after_kind !== "متفرغ").map((r) => ({ termination_type: r.termination_type, termination_date: r.termination_date, decision_number: r.decision_no, decision_date: r.decision_date, authority: r.authority, reinstated_date: r.reinstated_date, notes: r.notes }));
     return { e, fem, job: rankTxt, warns, term: fterm ? fts.filter((x) => !x.reinstated_date).slice(-1)[0] : null, leaves: L.filter((l) => l.kind !== "ندب").map(lv), secs: L.filter((l) => l.kind === "ندب").map((l) => ({ secondment_type: "ندب", destination_entity: l.destination, start_date: l.start_date, end_date: l.end_date, decision_number: l.decision_no, decision_date: l.decision_date })),
       pens: fpens, proms: fproms, terms: fts, incs: [], posts, photo: await photoUrl(p.nid), wage: fw ? fw.total_salary : null };
   }
@@ -8967,6 +8989,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     f.onsubmit = async (e) => { e.preventDefault(); const nid = toEn(f.nid.value).trim(), m = $("#hm");
       if (!/^[23]\d{13}$/.test(nid)) { m.innerHTML = `<div class="msg err">الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3.</div>`; return; }
       const dup = await sb.from("fac_people").select("id,name").eq("nid", nid).maybeSingle(); if (dup.data) { m.innerHTML = `<div class="msg err">الرقم القومي ده موجود بالفعل: ${esc(dup.data.name)}</div>`; return; }
+      const nn = await sb.from("fac_people").select("id,name,nid,birth_date").is("nid", null).eq("archived", false), o9 = facNoNid(nn.data || [])(nid, f.name.value); if (o9) { m.innerHTML = `<div class="msg err">العضو متضاف من قرار تعيينه وناقصه الرقم القومي. <a href="#/fac?t=dir&p=${o9.id}&edit=1">افتح ملفه وكمّل الرقم</a> بدل ما يتكرر.</div>`; return; }
       const rec = { nid, name: f.name.value.trim(), title_prefix: f.title_prefix.value.trim() || null, rank: f.rank.value.trim(), rank_kind: "عادي", grade: f.rank.value.trim(), college: f.college.value.trim(), dept: f.dept.value.trim() || null,
         hire_date: facDate(f.hire_date.value), receive_date: facDate(f.receive_date.value), rank_date: facDate(f.rank_date.value) || facDate(f.hire_date.value), qualification: f.qualification.value.trim() || null, qual_year: f.qual_year.value.trim() || null,
         phone: toEn(f.phone.value).trim() || null, address: f.address.value.trim() || null, status: "بالخدمة", source: "إدخال يدوي", extra: {} };
@@ -9000,16 +9023,26 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       note: "أنواع الجزاءات في القائمة اقتراحات، تقدر تكتب أي نوع تاني." },
     term: { table: "fac_terminations", title: "إنهاء الخدمة", single: "قرار إنهاء خدمة", order: "termination_date", typeKey: "termination_type", datePick: "termination_date",
       fields: [["termination_type", "سبب الإنهاء", "list", ["بلوغ سن المعاش", "الاستقالة", "الوفاة", "عدم اللياقة الصحية", "الانقطاع عن العمل", "قرار تأديبي", "النقل لجهة أخرى", "إنهاء التكليف", "إلغاء التكليف", "تعديل التكليف", "أخرى"], true],
-        ["termination_date", "تاريخ الإنهاء", "date", null, true], ["decision_no", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "list", FX_AUTH], ["notes", "ملاحظات", "textarea"]],
-      cols: [["termination_type", "السبب"], ["termination_date", "تاريخ الإنهاء", "date"], ["decision_no", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة"], ["_st", "الحالة"]],
-      note: "تسجيل الإنهاء يجعل حالة العضو «منتهية خدمته» تلقائيًا، وأرشفة القرار تعيده «بالخدمة»." },
+        ["termination_date", "تاريخ الإنهاء / بلوغ السن", "date", null, true], ["keep_until", "مستبقى بالوظيفة حتى (لو فيه استبقاء)", "date"], ["after_kind", "بعد الإنهاء", "select", ["", "متفرغ"]], ["decision_no", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "list", FX_AUTH], ["notes", "ملاحظات", "textarea"]],
+      cols: [["termination_type", "السبب"], ["termination_date", "تاريخ الإنهاء", "date"], ["keep_until", "مستبقى حتى", "date"], ["decision_no", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة"], ["_st", "الحالة"]],
+      filters: [["", "الكل"], ["kept", "مستبقى دلوقتي أو قريب"], ["emer", "تحوّلوا لمتفرغ"], ["nodate", "تاريخه محتاج استكمال"]], pred: { kept: (r) => facTermLive(r) && r.keep_until && r.keep_until >= today(), emer: (r) => r.after_kind === "متفرغ" && facExit(r) <= today(), nodate: (r) => !r.termination_date },
+      note: "تسجيل الإنهاء يجعل حالة العضو «منتهية خدمته» تلقائيًا، وأرشفة القرار تعيده «بالخدمة». لو بلغ سن المعاش وهيكمل أستاذ متفرغ: اختار «متفرغ»، ولو فيه استبقاء اكتب تاريخ نهايته. السيستم بيحوّله لمتفرغ لوحده في اليوم التالي." },
     promo: { table: "fac_promotions", title: "الترقيات", single: "ترقية", order: "effective_date", typeKey: "to_rank", datePick: "effective_date",
-      fields: [["from_rank", "من وظيفة", "list", FAC_RANKS], ["to_rank", "إلى وظيفة", "list", FAC_RANKS, true], ["effective_date", "تاريخ السريان", "date", null, true],
+      fields: [["from_rank", "من وظيفة", "list", FAC_RANKS], ["to_rank", "إلى وظيفة", "list", FAC_RANKS, true], ["promo_kind", "النوع", "select", ["", "لقب علمي"]], ["effective_date", "تاريخ السريان", "date", null, true],
         ["decision_no", "رقم القرار", "text"], ["decision_date", "تاريخ القرار", "date"], ["authority", "السلطة المختصة", "list", FX_AUTH], ["notes", "ملاحظات", "textarea"]],
-      cols: [["from_rank", "من"], ["to_rank", "إلى"], ["effective_date", "السريان", "date"], ["decision_no", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["_st", "الحالة"]],
-      note: "تسجيل الترقية يحدّث وظيفة العضو وتاريخ شغل الدرجة في ملفه تلقائيًا (لو التاريخ أحدث من الحالي)." },
+      cols: [["from_rank", "من"], ["to_rank", "إلى"], ["promo_kind", "النوع"], ["effective_date", "السريان", "date"], ["decision_no", "رقم القرار"], ["decision_date", "تاريخ القرار", "date"], ["_st", "الحالة"]],
+      filters: [["", "الكل"], ["real", "ترقيات بدرجة"], ["title", "ألقاب علمية"]], pred: { real: (r) => r.promo_kind !== "لقب علمي", title: (r) => r.promo_kind === "لقب علمي" },
+      note: "تسجيل الترقية يحدّث وظيفة العضو ودرجته المالية وتاريخ شغل الدرجة في ملفه تلقائيًا (لو التاريخ أحدث من الحالي). «لقب علمي» بيغيّر الوظيفة وتاريخ اللقب بس، والدرجة بتفضل زي ما هي." },
   };
-  const fxStatus = (r) => r.withdrawn_date ? `مسحوب ${dm(r.withdrawn_date)}${r.withdrawn_decision ? " — قرار " + r.withdrawn_decision : ""}` : r.reinstated_date ? `${r.reinstate_kind === "إعادة تعيين" ? "أُعيد تعيينه" : "عاد للخدمة"} ${dm(r.reinstated_date)}${r.gap_days ? " (انقطاع " + r.gap_days + " يوم)" : ""}` : "";
+  const fxStatus = (r) => fxStatus0(r) || (r.after_kind === "متفرغ" ? (facExit(r) > today() ? (r.keep_until && r.termination_date <= today() ? "مستبقى، " : "") + "متفرغ من " + dm(facExit(r)) : "متفرغ من " + dm(facExit(r))) : "termination_type" in r && !r.termination_date ? "التاريخ محتاج استكمال" : "");
+  const fxStatus0 = (r) => r.withdrawn_date ? `مسحوب ${dm(r.withdrawn_date)}${r.withdrawn_decision ? " — قرار " + r.withdrawn_decision : ""}` : r.reinstated_date ? `${r.reinstate_kind === "إعادة تعيين" ? "أُعيد تعيينه" : "عاد للخدمة"} ${dm(r.reinstated_date)}${r.gap_days ? " (انقطاع " + r.gap_days + " يوم)" : ""}` : "";
+  // 📎 صورة القرار جنب سطره في كل شاشة (الربط برقم القرار + العضو)
+  const facClip = (pid, r) => (r.decision_no ? ` <span data-clip="${pid}|${esc(pkNo(r.decision_no))}|${esc((r.decision_date || "").slice(0, 4))}" class="no-print"></span>` : "");
+  async function facClips(box) {
+    const L = [...box.querySelectorAll("[data-clip]")]; if (!L.length || !facTabOk("scans")) return;
+    if (!facClips.c || Date.now() - facClips.c.t > 60000) { const m = new Map(); try { (await fetchAll("fac_scans", "id,decision_no,decision_date,file_path,person_ids", (q) => q.eq("archived", false).not("decision_no", "is", null))).forEach((s) => (s.person_ids || []).forEach((i) => m.set(`${i}|${pkNo(s.decision_no)}|${(s.decision_date || "").slice(0, 4)}`, s.file_path))); } catch (e) { return; } facClips.c = { t: Date.now(), m }; }
+    L.forEach((x) => { const f = facClips.c.m.get(x.dataset.clip); if (!f) return; x.innerHTML = `<button type="button" class="btn light sm" title="افتح القرار">📎</button>`; x.firstChild.onclick = () => openStored("fac_decisions", f); });
+  }
   const fxCell = (v, kind) => v == null || v === "" ? "" : kind === "date" ? dm(v) : esc(v);
 
   function fxForm(key, F, row, pre, host, done) {
@@ -9050,7 +9083,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const years = [...new Set(rows.map((r) => (r[c.datePick] || "").slice(0, 4)).filter(Boolean))].sort().reverse();
     const types = [...new Set(rows.map((r) => r[c.typeKey]).filter(Boolean))].sort(facCmpAr);
     let L = rows.filter((r) => { const p = F.byId.get(r.person_id); if (!p) return false;
-      return (!col || p.college === col) && (!ty || r[c.typeKey] === ty) && (!fl || r[c.filterKey] === fl) && (!yr || (r[c.datePick] || "").startsWith(yr)) && (!qn || norm(p.name).includes(qn) || (p.nid || "").startsWith(toEn(q))); });
+      return (!col || p.college === col) && (!ty || r[c.typeKey] === ty) && (!fl || (c.pred ? c.pred[fl] && c.pred[fl](r) : r[c.filterKey] === fl)) && (!yr || (r[c.datePick] || "").startsWith(yr)) && (!qn || norm(p.name).includes(qn) || (p.nid || "").startsWith(toEn(q))); });
     L.sort((a, b) => (b[c.order] || "").localeCompare(a[c.order] || ""));
     const H = ["الاسم", "الكلية", "القسم", "الوظيفة", ...c.cols.map((x) => x[1])];
     const row = (r) => { const p = F.byId.get(r.person_id); return [facFullName(p), p.college || "", p.dept || "", p.rank || "", ...c.cols.map(([k, , kind]) => k === "_st" ? fxStatus(r) : kind === "date" ? dm(r[k]) : r[k] ?? "")]; };
@@ -9062,8 +9095,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <div class="no-print" style="margin:6px 0 10px">${fmt(L.length)} سجل — <button class="btn light" id="fxx1">PDF / Word</button> <button class="btn light" id="fxx2">Excel</button></div>
       ${cnt.length ? hbars("ملخص النتائج", cnt) : ""}
       ${L.length ? `<div class="table-wrap"><table class="ptbl"><thead><tr><th>م</th>${H.map((h) => `<th>${h}</th>`).join("")}<th class="no-print"></th></tr></thead><tbody>${L.slice(0, 400).map((r, i) => { const v = row(r);
-        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${r.person_id}"><b>${esc(v[0])}</b></a></td>${v.slice(1).map((x) => `<td>${esc(x)}</td>`).join("")}<td class="no-print">${wr ? `<button class="btn light sm" data-fx="${r.id}">تعديل</button>${key === "term" && !r.reinstated_date && !r.withdrawn_date ? ` <button class="btn light sm" data-fxr="${r.id}">إعادة تعيين</button>` : ""}${(key === "term" || key === "promo") && !r.withdrawn_date ? ` <button class="btn light sm" data-fxw="${r.id}" style="color:#7a271a">سحب القرار</button>` : ""}` : ""}</td></tr>`; }).join("")}</tbody></table></div>
+        return `<tr><td>${i + 1}</td><td><a href="#/fac?t=dir&p=${r.person_id}"><b>${esc(v[0])}</b></a>${facClip(r.person_id, r)}</td>${v.slice(1).map((x) => `<td>${esc(x)}</td>`).join("")}<td class="no-print">${wr ? `<button class="btn light sm" data-fx="${r.id}">تعديل</button>${key === "term" && !r.reinstated_date && !r.withdrawn_date ? ` <button class="btn light sm" data-fxr="${r.id}">إعادة تعيين</button>` : ""}${(key === "term" || key === "promo") && !r.withdrawn_date ? ` <button class="btn light sm" data-fxw="${r.id}" style="color:#7a271a">سحب القرار</button>` : ""}` : ""}</td></tr>`; }).join("")}</tbody></table></div>
       ${L.length > 400 ? `<p class="hint">معروض أول 400 بس من ${fmt(L.length)} — التصدير فيه الكل.</p>` : ""}` : `<div class="empty">لا توجد سجلات.</div>`}`;
+    facClips(box);
     $("#fxfl").onsubmit = (e) => { e.preventDefault(); location.hash = `#/fac?t=${key}&` + new URLSearchParams(new FormData(e.target)); };
     const sub = [col, ty, fl, yr && "سنة " + yr, q && "بحث: " + q].filter(Boolean).join(" — ") || `حتى ${dm(today())}`;
     $("#fxx1").onclick = () => facPrint(`بيان ${c.title} — هيئة التدريس`, [reportPage({ key: "faculty", title: `بيان ${c.title} — هيئة التدريس`, sub, cols: ["م", ...H], rows: L.map((r, i) => [i + 1, ...row(r)]) })], { landscape: true });
@@ -9083,13 +9117,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const yr = iso(addD(D(today()), -365)), get = (t) => fetchAll(t, "*", (q) => q.eq("archived", false)).catch(() => null);
     const [pen, term, promo] = await Promise.all([get("fac_penalties"), get("fac_terminations"), get("fac_promotions")]);
     if (!document.body.contains(box) || (!pen && !term && !promo)) return;
-    const ok = (r) => F.byId.has(r.person_id), P = (pen || []).filter(ok), T = (term || []).filter(ok), R = (promo || []).filter(ok);
+    const day = today(), ok = (r) => F.byId.has(r.person_id), P = (pen || []).filter((r) => ok(r) && !r.withdrawn_date), T = facTerms(term, day).filter(ok), R = facPromos(promo, day).filter(ok), TL = (promo || []).filter((r) => ok(r) && !r.withdrawn_date && r.promo_kind === "لقب علمي");
     const cards = [["جزاءات سارية", P.filter((r) => r.status !== "ممحو").length], ["جزاءات صدرت آخر 12 شهر", P.filter((r) => r.decision_date >= yr).length],
-      ["ترقيات آخر 12 شهر", R.filter((r) => r.effective_date >= yr).length], ["إنهاء خدمة آخر 12 شهر", T.filter((r) => r.termination_date >= yr).length]];
+      ["ترقيات آخر 12 شهر", R.filter((r) => r.effective_date >= yr).length], ["ألقاب علمية آخر 12 شهر", TL.filter((r) => r.effective_date >= yr).length], ["إنهاء خدمة آخر 12 شهر", T.filter((r) => r.termination_date >= yr && r.after_kind !== "متفرغ").length],
+      ["تحوّلوا لمتفرغ آخر 12 شهر", T.filter((r) => r.termination_date >= yr && r.after_kind === "متفرغ").length], ["إنهاء خدمة تاريخه محتاج استكمال", T.filter((r) => !r.termination_date).length]];
     const el = document.createElement("div");
     el.innerHTML = `<h3 style="color:#12365a;margin:14px 0 6px">حركة القرارات</h3><div class="stats">${cards.map(([l, v]) => `<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px">${hbars("الجزاءات حسب النوع", countBy(P, (r) => r.penalty_type).slice(0, 12), "#c0392b")}
-      ${hbars("إنهاء الخدمة حسب السبب", countBy(T, (r) => r.termination_type).slice(0, 12), "#6c3fa0")}${hbars("الترقيات (إلى وظيفة)", countBy(R, (r) => r.to_rank).slice(0, 12), "#1f4e79")}</div>`;
+      ${hbars("إنهاء الخدمة حسب السبب", countBy(T, (r) => r.termination_type + (r.after_kind === "متفرغ" ? " (متفرغ)" : "")).slice(0, 12), "#6c3fa0")}${hbars("الترقيات (إلى وظيفة)", countBy(R, (r) => r.to_rank).slice(0, 12), "#1f4e79")}</div>`;
     box.appendChild(el);
   }
 
@@ -9103,11 +9138,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!document.body.contains(box)) return;
     const ok = (r) => F.byId.has(r.person_id), Ls = F.leaves.filter((l) => F.byId.has(l.person_id));
     const items = [["تعيينات جديدة", F.people.filter((p) => inR(p.hire_date)).length, "#2e8b57"],
-      ["قرارات إنهاء خدمة", term.filter(ok).filter((r) => inR(r.termination_date)).length, "#6c3fa0"],
+      ["قرارات إنهاء خدمة", facTerms(term).filter(ok).filter((r) => r.after_kind !== "متفرغ" && inR(r.termination_date)).length, "#6c3fa0"],
+      ["تحوّلوا لمتفرغ (معاش)", facTerms(term).filter(ok).filter((r) => r.after_kind === "متفرغ" && inR(r.termination_date)).length, "#7d5ba6"], ["بلغوا سن المعاش واستُبقوا", term.filter((r) => ok(r) && facTermLive(r) && r.keep_until && inR(r.termination_date)).length, "#a569bd"],
       ...FAC_KINDS.map((k, i) => [`${k} بدأت`, Ls.filter((l) => l.kind === k && inR(l.start_date)).length, ["#d4a017", "#16a085", "#e67e22", "#2980b9", "#8e44ad"][i % 5]]),
       ["إجازات وإعارات وندب انتهت", Ls.filter((l) => inR(l.end_date)).length, "#7f8c8d"],
-      ["جزاءات صدرت", pen.filter(ok).filter((r) => inR(r.decision_date)).length, "#c0392b"], ["جزاءات مُحيت", pen.filter(ok).filter((r) => inR(r.erasure_date)).length, "#95a5a6"],
-      ["ترقيات", promo.filter(ok).filter((r) => inR(r.effective_date)).length, "#1f4e79"]];
+      ["جزاءات صدرت", pen.filter(ok).filter((r) => !r.withdrawn_date && inR(r.decision_date)).length, "#c0392b"], ["جزاءات مُحيت", pen.filter(ok).filter((r) => inR(r.erasure_date)).length, "#95a5a6"],
+      ["ترقيات", facPromos(promo).filter(ok).filter((r) => inR(r.effective_date)).length, "#1f4e79"], ["ألقاب علمية", promo.filter(ok).filter((r) => !r.withdrawn_date && r.promo_kind === "لقب علمي" && inR(r.effective_date)).length, "#2471a3"]];
     if (reqs) items.push(["طلبات إلكترونية جديدة", reqs.filter((r) => inR((r.created_at || "").slice(0, 10))).length, "#34495e"], ["طلبات إلكترونية اتنجزت", reqs.filter((r) => r.status === "done" && inR((r.updated_at || "").slice(0, 10))).length, "#27ae60"]);
     const mname = new Date(a).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
     box.innerHTML = `<form id="fmf" class="filters no-print" style="grid-template-columns:1fr auto auto"><label>الشهر<input type="month" name="m" value="${m}"></label><button class="btn">عرض</button><button type="button" class="btn light" id="fmP">طباعة / PDF / Word</button></form>
@@ -9223,7 +9259,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       upd("fac_leaves", o, { end_date: r.d }); return R("new", `نهاية ${o.leave_type} كانت ${o.end_date ? dm(o.end_date) : "مش متسجلة"}`, txt);
     }
     if (r.k === "rank" || r.k === "title") {
-      const cur = FAC_RANKS.indexOf(p.rank), ti = FAC_RANKS.indexOf(r.to), T = r.k === "title", txt = `${r.t}، الأقدمية من ${dm(r.eff)}`, a = {}, now = T ? p.title_date : p.rank_date, seen = !T && fpLive(H.promo.get(id)).find((x) => x.to_rank === r.to && (byNo(x) || (x.effective_date && FP_DAY(x.effective_date, r.eff) <= 45) || fpSwap(x.effective_date) === r.eff));
+      const cur = FAC_RANKS.indexOf(p.rank), ti = FAC_RANKS.indexOf(r.to), T = r.k === "title", txt = `${r.t}، الأقدمية من ${dm(r.eff)}`, a = {}, now = T ? p.title_date : p.rank_date, seen = fpLive(H.promo.get(id)).find((x) => x.to_rank === r.to && (x.promo_kind === "لقب علمي") === T && (byNo(x) || (x.effective_date && FP_DAY(x.effective_date, r.eff) <= 45) || fpSwap(x.effective_date) === r.eff));
       if (cur >= 0 && cur < ti) return R("attach", `وظيفته الحالية «${p.rank}» أعلى من القرار`, txt);
       if (cur < 0) why.push(`وظيفته الحالية «${p.rank || "فاضية"}»`); if (ended) why.push(`حالته «${p.status}»`);
       if (T && p.rank === r.to && p.rank_kind !== "لقب علمي") return R("same", `متعيّن فعلًا في وظيفة «${p.rank}»`, txt);
@@ -9234,9 +9270,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const clash = p.rank === r.to && (T || p.rank_kind !== "لقب علمي") && now && now !== r.eff;
       if (clash) why.push(`أقدميته في السيستم ${dm(now)}${fpSwap(now) === r.eff ? " (اليوم والشهر متبدلين)" : ""} وفي القرار ${dm(r.eff)}. «تأشير» هيصلّحها`);
       if (seen && !Object.keys(a).length) return R("same", `الترقية متسجلة${seen.decision_no ? " بقرار " + seen.decision_no : ""}`, txt);
-      if (T && !Object.keys(a).length) return R("same", "اللقب العلمي متسجل بنفس التاريخ", txt);
-      if (p.rank === r.to && !seen && !clash && !T) info.push("وظيفته متحدّثة بالفعل، والقرار هيتسجل في سجل الترقيات");
-      if (!T && !seen) ins("fac_promotions", { from_rank: cur > ti ? p.rank : FAC_RANKS[ti + 1] || null, to_rank: r.to, effective_date: r.eff, ...dec, authority: "رئيس الجامعة", notes: note });
+            if (p.rank === r.to && !seen && !clash) info.push("وظيفته متحدّثة بالفعل، والقرار هيتسجل في سجل الترقيات");
+      if (!seen) ins("fac_promotions", { from_rank: cur > ti ? p.rank : FAC_RANKS[ti + 1] || null, to_rank: r.to, promo_kind: T ? "لقب علمي" : null, effective_date: r.eff, ...dec, authority: "رئيس الجامعة", notes: note });
       if (Object.keys(a).length) upd("fac_people", p, a);
       return R(cur < 0 || ended || (clash && fpSwap(now) !== r.eff) ? "ask" : "new", seen ? "الترقية متسجلة وهنكمّل بيانات ملفه" : "", txt);
     }
@@ -9249,17 +9284,22 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (L.length) why.push(`متسجل له إنهاء خدمة تاني من ${dm(L[0].termination_date)}`); else if (ended) why.push(`حالته «${p.status}» من غير قرار متسجل`);
       ins("fac_terminations", { termination_type: r.type, termination_date: r.d, ...dec, authority: "رئيس الجامعة", notes: note }); return R(L.length ? "ask" : "new", "", txt);
     }
-    if (r.k === "pens") {
-      const txt = `${r.t} ${dm(r.d)}`; info.push(r.note); if (p.pension_date && FP_DAY(p.pension_date, r.d) <= 3) return R("same", "تاريخ المعاش متسجل", txt);
-      if (p.pension_date) why.push(`تاريخ المعاش في السيستم ${dm(p.pension_date)}`); upd("fac_people", p, { pension_date: r.d }); return R(p.pension_date ? "ask" : "new", "", txt);
+    if (r.k === "pens") {   // بلوغ السن = إنهاء خدمة متسجل بقراره. الاستبقاء لحد تاريخه، وبعده متفرغ (وبيفضل محسوب مع المتفرغين)
+      const x = { termination_date: r.d, keep_until: r.keep || null, after_kind: "متفرغ" }, txt = `${r.t} ${dm(r.d)}، ${r.keep ? `ومستبقى حتى ${dm(r.keep)}، ` : ""}ومتفرغ من ${dm(facExit(x))}`, L = fpLive(H.term.get(id)), s = L.find((y) => /معاش/.test(y.termination_type || "") && (byNo(y) || (y.termination_date && FP_DAY(y.termination_date, r.d) <= 45)));
+      if (s) { const a = {}; if (!s.keep_until && x.keep_until) a.keep_until = x.keep_until; if (!s.after_kind) a.after_kind = "متفرغ"; if (!s.decision_no) Object.assign(a, dec); if (!s.termination_date) a.termination_date = r.d; if (!Object.keys(a).length) return R("same", "بلوغ المعاش متسجل", txt); upd("fac_terminations", s, a); return R("new", "بلوغ المعاش متسجل وناقصه بيانات، هنكمّلها", txt); }
+      if (L.length) why.push(`متسجل له إنهاء خدمة تاني من ${dm(L[0].termination_date) || "؟"}`); else if (ended) why.push(`حالته «${p.status}»`); const off = p.pension_date && FP_DAY(p.pension_date, r.d) > 3; if (off) info.push(`تاريخ المعاش في السيستم كان ${dm(p.pension_date)}، وهيبقى زي القرار`);
+      ins("fac_terminations", { termination_type: "بلوغ سن المعاش", ...x, ...dec, authority: "رئيس الجامعة", notes: note }); const a = !p.pension_date || off ? { pension_date: r.d } : {}; if (p.rank_kind === "متفرغ" && facExit(x) > today()) { a.rank_kind = "عادي"; info.push(`السيستم كاتبه متفرغ من دلوقتي، والقرار بيقول من ${dm(facExit(x))}، فهيرجع على درجته لحد التاريخ ده`); }
+      if (Object.keys(a).length) upd("fac_people", p, a); return R(L.length || ended ? "ask" : "new", "", txt);
     }
     if (r.k === "hire") {
       const a = {}, txt = `${r.t} — قرار ${dm(it.date)}`; if (!p.hire_date) a.hire_date = it.date; if (!p.rank_date && p.rank === r.to) a.rank_date = it.date; if (!p.qualification && r.grad) a.qualification = r.grad;
+      if (!p.nid && r.nidIn) Object.assign(a, fpNidRec(r.nidIn), { extra: fpDone(p.extra) });
       if (p.hire_date && fpSwap(p.hire_date) === it.date) { a.hire_date = it.date; why.push("تاريخ تعيينه يومه وشهره متبدلين"); } else if (p.hire_date && p.hire_date !== it.date) info.push(`تاريخ تعيينه في السيستم ${dm(p.hire_date)} وتاريخ القرار ${dm(it.date)}`);
-      if (!Object.keys(a).length) return R("same", "موجود في السيستم وبياناته كاملة", txt); upd("fac_people", p, a); return R("new", "موجود في السيستم، وهنكمّل الناقص بس", txt);
+      if (!Object.keys(a).length) return R("same", p.nid ? "موجود في السيستم وبياناته كاملة" : "متضاف في السيستم، ولسه محتاج رقمه القومي", txt); upd("fac_people", p, a); return R("new", "موجود في السيستم، وهنكمّل الناقص بس", txt);
     }
     return R("attach", "", r.t || it.title);
   }
+  const fpNidRec = (n) => ({ nid: n, birth_date: facNidBirth(n), gender: +n[12] % 2 ? "ذكر" : "أنثى", governorate: NID_GOV[n.slice(7, 9)] || null }), fpDone = (x) => { const o = Object.assign({}, x || {}); delete o.todo; return o; }, FP_TODO = "معيّن جديد: محتاج استكمال الرقم القومي";
   const FP_SNAP = ["rank", "rank_date", "rank_kind", "grade", "title_prefix", "title_date", "status"];
   // تنفيذ خطوات عضو واحد + تسجيلها للتراجع. قاعدة البيانات بتغيّر الوظيفة والحالة لوحدها، فبنسجل القديم والجديد بالظبط
   async function fpRun(ops, p, H, log) {
@@ -9279,19 +9319,20 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (ch.length) log.push({ t: "fac_people", id: p.id, op: "upd", before: Object.fromEntries(ch.map((k) => [k, before[k]])), after: Object.fromEntries(ch.map((k) => [k, v[k] ?? null])), nm });
       log.push(...late);
       // إلغاء الترقية أو الإنهاء بيرجّع القديم من نفسه، إلا لو كان هو هو قبل العملية: نثبّته زي ما كان
-      if (trig && late.some((x) => x.op === "ins") && !(ch.includes("rank") || ch.includes("rank_date") || ch.includes("status"))) log.push({ t: "fac_people", id: p.id, op: "upd", before: { rank: before.rank, rank_date: before.rank_date, status: before.status }, after: { archived: false }, nm });
+      const on = ops.some((o) => o.op === "ins" && (o.t === "fac_promotions" ? o.rec.effective_date : o.t === "fac_terminations" ? facExit(o.rec) || today() : "9999") <= today());
+      if (trig && on && late.some((x) => x.op === "ins") && !["rank", "rank_date", "status", "rank_kind", "title_date"].some((k) => ch.includes(k))) log.push({ t: "fac_people", id: p.id, op: "upd", before: Object.fromEntries(FP_SNAP.map((k) => [k, before[k]])), after: { archived: false }, nm });
       if (q.data) Object.assign(p, v);
     } else log.push(...late);
     if (err) throw err;
   }
   async function fpAddPerson(rec, log) {   // عضو جديد. لو كان متأرشف بنفس الرقم القومي بيرجع هو نفسه بدل ما يتكرر
-    const old = await sb.from("fac_people").select("*").eq("nid", rec.nid).limit(1); if (old.error) throw new Error(old.error.message); const o = old.data[0];
+    const old = rec.nid ? await sb.from("fac_people").select("*").eq("nid", rec.nid).limit(1) : { data: [] }; if (old.error) throw new Error(old.error.message); const o = old.data[0];
     if (o && !o.archived) throw new Error(`الرقم القومي ده متسجل باسم «${o.name}»`);
     if (o) { const a = { ...rec, archived: false }; delete a.extra; const q = await sb.from("fac_people").update({ ...a, updated_at: new Date().toISOString() }).eq("id", o.id).select("*").single(); if (q.error) throw new Error(q.error.message); log.push({ t: "fac_people", id: o.id, op: "upd", before: Object.fromEntries(Object.keys(a).map((k) => [k, o[k] ?? null])), after: Object.fromEntries(Object.keys(a).map((k) => [k, q.data[k] ?? null])), nm: rec.name }); return q.data; }
-    const q = await sb.from("fac_people").insert(rec).select("*").single(); if (q.error) throw new Error(q.error.message); log.push({ t: "fac_people", id: q.data.id, op: "ins", nm: rec.name }); return q.data;
+    const q = await sb.from("fac_people").insert(rec).select("*").single(); if (q.error) throw new Error(q.error.message); log.push({ t: "fac_people", id: q.data.id, op: "ins", nm: rec.name }); if (q.data.nid == null) q.data.nid = ""; return q.data;
   }
-  const fpPerson = (nid, o) => ({ nid, name: o.name, title_prefix: FP_PFX[o.rank] || null, rank: o.rank, rank_kind: o.kind || "عادي", grade: o.kind === "لقب علمي" ? FAC_RANKS[FAC_RANKS.indexOf(o.rank) + 1] || o.rank : o.rank, college: o.college || null, dept: o.dept || null, hire_date: o.hire || null, rank_date: o.kind === "لقب علمي" ? null : o.sen || null, title_date: o.kind === "لقب علمي" ? o.sen || null : null,
-    status: "بالخدمة", birth_date: facNidBirth(nid), gender: +nid[12] % 2 ? "ذكر" : "أنثى", governorate: NID_GOV[nid.slice(7, 9)] || null, ...Object.fromEntries(Object.entries({ qualification: o.qual, religion: o.religion, address: o.addr, phone: o.phone, insurance_no: o.ins, spec_general: o.sg, spec_fine: o.sf }).filter((x) => x[1])), source: o.source, extra: {} });
+  const fpPerson = (nid, o) => ({ nid: nid || null, name: o.name, title_prefix: FP_PFX[o.rank] || null, rank: o.rank, rank_kind: o.kind || "عادي", grade: o.kind === "لقب علمي" ? FAC_RANKS[FAC_RANKS.indexOf(o.rank) + 1] || o.rank : o.rank, college: o.college || null, dept: o.dept || null, hire_date: o.hire || null, rank_date: o.kind === "لقب علمي" ? null : o.sen || null, title_date: o.kind === "لقب علمي" ? o.sen || null : null,
+    status: "بالخدمة", birth_date: o.birth || null, gender: o.gender || null, ...(nid ? fpNidRec(nid) : {}), ...Object.fromEntries(Object.entries({ qualification: o.qual, religion: o.religion, address: o.addr, phone: o.phone, insurance_no: o.ins, spec_general: o.sg, spec_fine: o.sf }).filter((x) => x[1])), source: o.source, extra: nid ? {} : { todo: o.todo || "محتاج استكمال الرقم القومي" } });
   const fpNidMsg = (nid, birth) => !/^[23]\d{13}$/.test(nid) ? "الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3" : !fpNidOk(nid) ? "الرقم القومي فيه رقم مكتوب غلط" : birth && facNidBirth(nid) !== birth ? `الرقم ده تاريخ ميلاده ${dm(facNidBirth(nid))} والمكتوب ${dm(birth)}` : "";
   const FP_KIND = { "fac-decisions": fpDecisions, "fac-register": fpRegister };
   function fpCard(host, F) {
@@ -9304,10 +9345,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         C.say("جاري فتح الملف…"); C.files = await unzip(file); const j = C.files.get("decisions.json") || C.files.get("register.json"); if (!j) throw new Error("ده مش ملف كشف لهيئة التدريس (مفيهوش بيان)."); const data = JSON.parse(await j.text());
         if (data.kind === "hr-decisions") throw new Error("ده كشف قرارات الموظفين. ارفعه من شاشة «القرارات الممسوحة» بتاعة الموظفين."); if (!FP_KIND[data.kind]) throw new Error("البيان اللي في الملف مش مفهوم.");
         if (data.kind === "fac-register" && !canImp()) throw new Error("مطابقة قاعدة البيانات متاحة للمالك فقط.");
+        const q9 = await Promise.all([sb.from("fac_terminations").select("keep_until,after_kind").limit(1), sb.from("fac_promotions").select("promo_kind").limit(1)]); if (q9.some((q) => q.error)) throw new Error("179: لازم تشغّل ملف 179_fac_link.sql في Supabase مرة واحدة الأول.");
         C.say("جاري تحميل بيانات هيئة التدريس…"); C.F = F = await facLoad(true); const g = async (t, m) => { const o = new Map(); (await fetchAll(t, "*", (q) => q.eq("archived", false))).forEach((r) => (o.get(r.person_id) || o.set(r.person_id, []).get(r.person_id)).push(r)); return o; };
         const [promo, pen, term] = await Promise.all(["fac_promotions", "fac_penalties", "fac_terminations"].map((t) => g(t))); const lv = new Map(); F.leaves.concat(F.lvWd || []).forEach((r) => (lv.get(r.person_id) || lv.set(r.person_id, []).get(r.person_id)).push(r));
         C.H = { promo, pen, term, lv }; C.ix = fpIndex(F.people); C.col = fpCollege(F); C.dept = fpDept(F); C.say("جاري المقارنة…"); await new Promise((r) => setTimeout(r, 20)); await FP_KIND[data.kind](C, data); C.say("");
-      } catch (err) { C.say(""); C.out.innerHTML = `<div class="msg err">${esc(facNeedSql(err.message || String(err)))}</div>`; }
+      } catch (err) { C.say(""); C.out.innerHTML = `<div class="msg err">${esc(/^179: /.test(err.message || "") ? err.message.slice(5) : facNeedSql(err.message || String(err)))}</div>`; }
     };
     // تشغيل قايمة مهام بالتوازي مع سجل التراجع
     C.run = async (Q, kind, label, workers, per) => {
@@ -9329,26 +9371,26 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const items = data.items, files = C.files, H = C.H, F = C.F, lost = items.filter((it) => !files.has(it.f)); if (lost.length) throw new Error(`فيه ${lost.length} قرار من غير صورة في الملف. نزّله تاني.`);
     const scans = new Map(), key = (n, d) => pkNo(n) + "|" + (d || ""); (await fetchAll("fac_scans", "id,category,decision_no,decision_date,person_ids", (q) => q.eq("archived", false))).forEach((s) => { const k = key(s.decision_no, s.decision_date); if (s.decision_no && !scans.has(k)) scans.set(k, s); });
     const rows = items.flatMap((it) => it.rows.map((r) => { const f = fpFind(r, C.ix, !r.soft); return { it, r, p: f.p, sure: f.sure, whoWhy: f.why, list: f.list, to: null, nid: "" }; })); let tab = "", okE = false;
-    const same = (r) => { const s = scans.get(key(r.it.no, r.it.date)); return !!s && !!r.p && (s.person_ids || []).includes(r.p.id); }, isNew = (r) => r.r.k === "hire" && !r.p;
+    const same = (r) => { const s = scans.get(key(r.it.no, r.it.date)); return !!s && !!r.p && (s.person_ids || []).includes(r.p.id); }, isNew = (r) => r.r.k === "hire" && !r.p, noNid = (r) => r.r.k === "hire" && (!r.p || !r.p.nid);
     const replan = (r) => {
       r.linked = same(r);
-      if (isNew(r)) { r.pl = null; r.st = "who"; r.why = "مش موجود في السيستم. اكتب رقمه القومي عشان يتضاف"; r.act = !r.nid ? "skip" : "add"; return; }
+      if (isNew(r)) { r.pl = null; r.st = "new"; r.why = r.nid ? "معيّن جديد هيتضاف للسيستم" : "معيّن جديد هيتضاف، ويتكتب قدامه «محتاج استكمال الرقم القومي»"; r.act = "add"; return; }
       if (!r.p) { r.pl = null; r.st = "who"; r.why = r.r.soft ? "عضو من خارج الجامعة أو اسمه مختلف" : r.whoWhy; r.act = "skip"; return; }
-      r.pl = fpPlan(r.it, r.r, r.p, H, r.to || r.r.eDb); r.st = r.pl.st; r.why = r.pl.why; if (r.r.eDb && !r.to) r.pl.info.push(`النهاية ${dm(r.r.eDb)} من قاعدة بيانات هيئة التدريس (القرار كاتب المدة من غير تاريخ)`);
+      r.r.nidIn = noNid(r) ? r.nid : ""; r.pl = fpPlan(r.it, r.r, r.p, H, r.to || r.r.eDb); r.st = r.pl.st; r.why = r.pl.why; if (r.r.eDb && !r.to) r.pl.info.push(`النهاية ${dm(r.r.eDb)} من قاعدة بيانات هيئة التدريس (القرار كاتب المدة من غير تاريخ)`);
       if (!r.sure) { r.st = "who"; r.why = [r.whoWhy, r.why].filter(Boolean).join("، "); r.act = "skip"; } else r.act = r.st === "new" ? "mark" : "attach";
     };
-    const acts = (r) => [isNew(r) && r.nid ? ["add", "إضافة للسيستم وإرفاق"] : null, r.pl && r.pl.ops.length ? ["mark", "تأشير وإرفاق"] : null, r.p ? ["attach", r.linked ? "مرفق قبل كده" : "إرفاق بس"] : null, ["skip", "سيبه"]].filter(Boolean);
+    const acts = (r) => [isNew(r) ? ["add", "إضافة للسيستم وإرفاق"] : null, r.pl && r.pl.ops.length ? ["mark", "تأشير وإرفاق"] : null, r.p ? ["attach", r.linked ? "مرفق قبل كده" : "إرفاق بس"] : null, ["skip", "سيبه"]].filter(Boolean);
     const html = (r, i) => `<tr data-r="${i}"><td class="num" style="white-space:nowrap"><b>${esc(r.it.no)}</b><div class="hint">${dmy(r.it.date)}</div><button type="button" class="btn light sm" data-o="${i}">فتح</button></td>
       <td><b>${esc(r.r.name)}</b>${r.p ? `<div class="hint">${esc(facFullName(r.p))} — ${esc([r.p.rank, r.p.college].filter(Boolean).join(" — "))}${facActive(r.p) ? "" : " (" + esc(r.p.status || "") + ")"}</div>` : ""}
-        ${isNew(r) ? `<div class="hint">مواليد ${dm(r.r.birth)} — ${esc([r.r.dept, r.r.college].filter(Boolean).join(" — "))}</div><input data-n="${i}" class="ltr" inputmode="numeric" maxlength="14" placeholder="الرقم القومي (14 رقم)" value="${esc(r.nid)}" style="max-width:200px">` : ""}
+        ${noNid(r) ? `<div class="hint">مواليد ${dm(r.r.birth)} — ${esc([r.r.dept, r.r.college].filter(Boolean).join(" — "))}</div><input data-n="${i}" class="ltr" inputmode="numeric" maxlength="14" placeholder="الرقم القومي لو معاك" value="${esc(r.nid)}" style="max-width:200px">` : ""}
         ${r.st === "who" || r.edit ? `<div>${r.p ? `<button type="button" class="btn light sm" data-y="${i}">أيوه هو ده</button> ` : ""}<select data-c="${i}" style="max-width:260px"><option value="">${r.list.length ? "اختار من الأسماء…" : "مفيش أسماء قريبة"}</option>${fpOpt(r.list)}</select><input data-q="${i}" placeholder="أو ابحث بالاسم / الرقم القومي" style="max-width:260px"></div>` : `<button type="button" class="btn light sm" data-e="${i}">تغيير الشخص</button>`}</td>
       <td>${esc(r.pl ? r.pl.txt : r.r.t || r.it.title)}${r.r.dest ? `<div class="hint">${esc(r.r.dest)}</div>` : ""}${r.r.k === "lv" && !r.r.e ? `<div><label class="hint">النهاية <input type="date" data-t="${i}" value="${r.to || r.r.eDb || ""}" style="width:auto"></label></div>` : ""}${((r.pl && r.pl.info) || []).map((x) => `<div class="hint">⚠ ${esc(x)}</div>`).join("")}</td>
       <td><span class="badge" style="background:${PK_ST[r.st][1]};color:#fff">${PK_ST[r.st][0]}</span><div class="hint">${esc(r.why || "")}</div></td>
       <td><select data-a="${i}" style="min-width:140px">${acts(r).map(([k, l]) => `<option value="${k}" ${k === r.act ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`;
     const draw = () => {
-      const n = (s) => rows.filter((r) => r.st === s).length, show = rows.map((r, i) => [r, i]).filter(([r]) => !tab || (tab === "hire" ? isNew(r) : r.st === tab && !(tab === "who" && isNew(r)))), mk = rows.filter((r) => r.act === "mark").length, ad = rows.filter((r) => r.act === "add").length, at = new Set(rows.filter((r) => r.act !== "skip" && !r.linked).map((r) => r.it)).size, nw = rows.filter(isNew);
-      C.out.innerHTML = `<p><b>${fmt(items.length)}</b> قرار فيهم <b>${fmt(rows.length)}</b> اسم.</p>${fpTabs([["", "الكل", rows.length], ...Object.entries(PK_ST).map(([k, v]) => [k, v[0], n(k) - (k === "who" ? nw.length : 0)]), ["hire", "معيدين جداد ناقصهم الرقم القومي", nw.length]], tab)}
-        ${nw.length ? `<div class="msg"><b>${fmt(nw.length)} معيّن جديد مش في السيستم.</b> القرار مكتوب فيه تاريخ الميلاد بس من غير الرقم القومي. اكتب الرقم قدام كل واحد، أو <button type="button" class="btn light sm" id="fpT">نزّل كشفهم</button> واملا عمود «الرقم القومي»، وبعدها ${canImp() ? `<label class="btn light sm" style="cursor:pointer">ارفع الكشف<input type="file" id="fpU" accept=".csv,.xlsx,.xls" style="display:none"></label>` : "سلّمه للمالك يرفعه"}.</div>` : ""}
+      const n = (s) => rows.filter((r) => r.st === s).length, show = rows.map((r, i) => [r, i]).filter(([r]) => !tab || (tab === "hire" ? noNid(r) : r.st === tab)), mk = rows.filter((r) => r.act === "mark").length, ad = rows.filter((r) => r.act === "add").length, at = new Set(rows.filter((r) => r.act !== "skip" && !r.linked).map((r) => r.it)).size, nw = rows.filter(noNid);
+      C.out.innerHTML = `<p><b>${fmt(items.length)}</b> قرار فيهم <b>${fmt(rows.length)}</b> اسم.</p>${fpTabs([["", "الكل", rows.length], ...Object.entries(PK_ST).map(([k, v]) => [k, v[0], n(k)]), ["hire", "معيدين جداد ناقصهم الرقم القومي", nw.length]], tab)}
+        ${nw.length ? `<div class="msg"><b>${fmt(nw.length)} معيّن جديد رقمهم القومي ناقص.</b> هيتضافوا عادي ويتكتب قدامهم إنهم محتاجين استكمال. لو معاك الأرقام اكتبها قدام كل واحد، أو <button type="button" class="btn light sm" id="fpT">نزّل كشفهم</button> واملا عمود «الرقم القومي»، وبعدها ${canImp() ? `<label class="btn light sm" style="cursor:pointer">ارفع الكشف<input type="file" id="fpU" accept=".csv,.xlsx,.xls" style="display:none"></label>` : "سلّمه للمالك يرفعه"}.</div>` : ""}
         <p><button type="button" class="btn gold" id="fpGo" ${mk + ad + at ? "" : "disabled"}>تطبيق: تأشير ${fmt(mk)}${ad ? `، وإضافة ${fmt(ad)} عضو` : ""}، وإرفاق ${fmt(at)} قرار</button> <button type="button" class="btn light" id="fpX">Excel</button></p>
         <div class="table-wrap" style="max-height:70vh;overflow:auto"><table><thead><tr><th>القرار</th><th>الاسم</th><th>التأشير</th><th>الموقف</th><th>هنعمل إيه</th></tr></thead><tbody>${show.map(([r, i]) => html(r, i)).join("")}</tbody></table></div>`;
       const $h = (s) => C.out.querySelector(s), on = (s, ev, f) => C.out.querySelectorAll(`[data-${s}]`).forEach((x) => { x[ev] = () => f(rows[+x.dataset[s]], x); }), again = () => C.redraw(draw), set = (r, p) => { if (!p) return; r.p = p; r.sure = true; r.edit = false; r.whoWhy = ""; replan(r); again(); };
@@ -9366,11 +9408,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         } catch (err) { alertBox("تعذّرت قراءة الكشف: " + err.message); } };
       $h("#fpX").onclick = sheet; $h("#fpGo").onclick = apply;
     };
-    const setNid = (r, v) => { const w = fpNidMsg(v, r.r.birth) || (rows.some((x) => x !== r && x.nid === v) ? "الرقم مكتوب لشخص تاني في الكشف" : ""); if (w) return w; const y = C.ix.nid.get(v); if (y) { r.p = y.p; r.sure = true; r.whoWhy = ""; } else r.nid = v; replan(r); return ""; };
+    const setNid = (r, v) => { const w = fpNidMsg(v, r.r.birth) || (rows.some((x) => x !== r && x.nid === v) ? "الرقم مكتوب لشخص تاني في الكشف" : ""); if (w) return w; const y = C.ix.nid.get(v); if (y && r.p && r.p !== y.p) return `الرقم متسجل باسم «${y.p.name}»`; if (y) { r.p = y.p; r.sure = true; r.whoWhy = ""; } else r.nid = v; replan(r); return ""; };
     const sheet = () => downloadCsv("موقف قرارات هيئة التدريس", ["رقم القرار", "تاريخه", "الاسم في القرار", "الاسم في السيستم", "الكلية", "التأشير", "الموقف", "التفاصيل", "النتيجة"], rows.map((r) => [r.it.no, r.it.date, r.r.name, r.p ? r.p.name : "", r.p ? r.p.college : r.r.college || "", r.pl ? r.pl.txt : r.r.t || r.it.title, PK_ST[r.st][0], [r.why, ...((r.pl && r.pl.info) || [])].filter(Boolean).join("، "), r.res || ""]));
     async function one(it, L, log) {   // قرار واحد: الأشخاص الجداد، ثم الصورة مرة واحدة، ثم التأشير
       for (const r of L.filter((x) => x.act === "add")) try {
-        const o = r.r, c = C.col(o.college); r.p = await fpAddPerson(fpPerson(r.nid, { name: o.name, rank: o.to, college: c, dept: C.dept(c, o.dept), hire: it.date, sen: it.date, qual: o.grad, source: `قرار ${it.no} بتاريخ ${dm(it.date)}` }), log); r.added = true;
+        const o = r.r, c = C.col(o.college); r.p = await fpAddPerson(fpPerson(r.nid, { name: o.name, rank: o.to, college: c, dept: C.dept(c, o.dept), hire: it.date, sen: it.date, qual: o.grad, birth: o.birth, todo: FP_TODO, source: `قرار ${it.no} بتاريخ ${dm(it.date)}` }), log); r.added = true;
       } catch (e) { r.bad = true; r.res = e.message; }
       L = L.filter((r) => r.p && !r.bad); if (!L.length) return;
       const k = key(it.no, it.date), ids = [...new Set(L.map((r) => r.p.id))]; let s = scans.get(k);
@@ -9400,7 +9442,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
 
   // مطابقة قاعدة بيانات هيئة التدريس: بتكمّل الناقص بس، والمختلف بيتعرض من غير ما يتغيّر إلا لو المستخدم اختار
-  const FR_T = { lv: ["إجازات وإعارات ناقصة", "#2e7d32"], term: ["إنهاء خدمة مش متسجل", "#b42318"], fill: ["بيانات فاضية هتتكمل", "#1d4ed8"], diff: ["مختلف بين الملف والسيستم", "#b45309"], add: ["مش موجود في السيستم", "#6c3fa0"], who: ["مين ده في السيستم؟", "#475467"] };
+  const FR_T = { nid: ["أرقام قومية اتراجعت", "#0f766e"], gone: ["منتهية خدمته ومش في السيستم", "#7a271a"], lv: ["إجازات وإعارات ناقصة", "#2e7d32"], term: ["إنهاء خدمة مش متسجل", "#b42318"], fill: ["بيانات فاضية هتتكمل", "#1d4ed8"], diff: ["مختلف بين الملف والسيستم", "#b45309"], add: ["مش موجود في السيستم", "#6c3fa0"], who: ["مين ده في السيستم؟", "#475467"] };
   const FR_F = { rank: "الوظيفة", rank_kind: "نوع الوظيفة", rank_date: "الأقدمية", title_date: "تاريخ اللقب العلمي", hire_date: "تاريخ التعيين", birth_date: "تاريخ الميلاد", nid: "الرقم القومي", college: "الكلية", status: "الحالة", end_date: "نهاية الإجازة", gender: "النوع", religion: "الديانة", address: "العنوان", phone: "الموبايل", insurance_no: "الرقم التأميني", spec_general: "التخصص العام", spec_fine: "التخصص الدقيق", dept: "القسم" };
   // مقارنة شخص واحد. بيرجّع صفوف: { t, txt, why, act, ops, f?, rec? }
   function frPlan(x, p, C) {
@@ -9412,52 +9454,58 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (x.dept && (!p.college || fpColKey(p.college) === fpColKey(x.college))) put("dept", C.dept(p.college || x.college, x.dept)); if (sameRank && !x.senQ) put(title ? "title_date" : "rank_date", x.sen);
     if (!p.nid && x.nid && !x.dup && !C.ix.nid.has(x.nid)) fill.nid = x.nid;
     if (Object.keys(fill).length) out.push({ t: "fill", txt: Object.entries(fill).map(([k, v]) => `${FR_F[k]}: ${show(k, v)}`).join("، "), why: "الخانات دي فاضية في السيستم", act: "mark", ops: [{ t: "fac_people", op: "upd", id: p.id, row: p, after: fill }] });
+    // الرقم القومي: الصح منهم هو اللي يعدّي اختبار الرقم وتاريخ الميلاد
+    const bad = p.nid ? !fpNidOk(p.nid) : false, xn = x.nid && !x.dup ? x.nid : ""; if (bad && xn && xn !== p.nid && !C.ix.nid.has(xn) && (!x.birth || facNidBirth(xn) === x.birth)) out.push({ t: "nid", txt: `في السيستم «${p.nid}» وفي الملف «${xn}»`, why: "اللي في السيستم مكتوب غلط واللي في الملف سليم", rec: "file", act: "mark", ops: [{ t: "fac_people", op: "upd", id: p.id, row: p, after: fpNidRec(xn) }] });
+    else if (x.nx && p.nid) out.push({ t: "nid", txt: `في السيستم «${p.nid}» وفي الملف «${x.nx}»`, why: bad ? "الاتنين مكتوبين غلط، محتاج البطاقة" : p.nid === x.nx ? "نفس الرقم" : "اللي في الملف غلط، واللي في السيستم سليم وهيفضل", act: "skip", ops: [] });
+    else if (bad) out.push({ t: "nid", txt: `في السيستم «${p.nid}»${x.nid ? ` وفي الملف «${x.nid}»` : ""}`, why: "اللي في السيستم مكتوب غلط، والملف مفيهوش رقم سليم بديل", act: "skip", ops: [] });
     if (x.ended) {
-      if (act) {
-        const d = x.ended.d, soft = /معاش|أخرى|النقل/.test(x.ended.t) || x.amb;
-        out.push({ t: "term", term: x.ended, need: !d, txt: `${x.ended.t}${d ? " من " + dm(d) : ""}`, why: [`السيستم كاتبه «بالخدمة» والملف كاتب «${x.ended.txt || x.ended.t}»`, d ? (x.amb ? "راجع التاريخ: ممكن اليوم والشهر متبدلين" : "") : "الملف مفيهوش تاريخ. اكتبه من القرار عشان يتسجل"].filter(Boolean).join("، "), act: d && !soft ? "mark" : "skip", rec: d && !soft ? "file" : "", ops: d ? frTerm(p, x.ended, d) : [] });
+      const had = fpLive(H.term.get(p.id));
+      if (!had.length) {
+        const e = x.ended, d = e.d, emer = /معاش/.test(e.t) && p.rank_kind === "متفرغ", odd = e.t === "أخرى" && !/خدم/.test(e.txt || "");
+        out.push({ t: "term", term: e, need: !d, txt: `${e.t}${d ? " من " + dm(d) : ""}`, why: [act ? `السيستم كاتبه «بالخدمة» والملف كاتب «${e.txt || e.t}»` : "حالته منتهية في السيستم من غير سجل إنهاء", emer ? "السيستم كاتبه متفرغ، فراجعه" : "", odd ? "الملف مش كاتب سبب إنهاء واضح" : "", d ? (x.amb ? "راجع التاريخ: ممكن اليوم والشهر متبدلين" : "") : "هيتأشّر إنه منتهي، والتاريخ يتكتب «محتاج استكمال» لو ما كتبتوش هنا"].filter(Boolean).join("، "), act: emer || odd ? "skip" : "mark", rec: emer || odd ? "" : "file", ops: frTerm(p, e, d, x.amb) });
       }
       return out;
     }
     if (!act) { diff("status", p.status, "بالخدمة", "", "السيستم كاتبه منتهية خدمته والملف مش كاتب إنهاء. راجعه بنفسك", null, true); return out; }
-    if (x.lv && !x.lv.skip && (!x.lv.e || x.lv.e >= day)) {
-      const v = x.lv, open = L.filter((r) => !r.return_date && r.start_date && r.start_date <= (v.e || "9999") && (!r.end_date || r.end_date >= day)), sk = open.filter((r) => r.kind === v.k), hit = sk.find((r) => (!r.end_date && !v.e) || (r.end_date && v.e && FP_DAY(r.end_date, v.e) <= 3)), back = L.filter((r) => r.return_date && r.return_date > v.s).sort((a, b) => b.return_date.localeCompare(a.return_date))[0];
+    if (x.lv && !x.lv.skip) {   // السارية واللي خلصت: طبيعي في هيئة التدريس إن المدة تخلص وقرارها لسه بيطلع. اللي خلصت بتظهر في التنبيهات لحد ما يتسجل رجوع أو تجديد
+      const v = x.lv, old = !!v.e && v.e < day, done = v.e && L.find((r) => r.kind === v.k && ((r.end_date && r.end_date >= addDaysTo(v.e, -3) && (old || r.end_date <= addDaysTo(v.e, 3)) && (!r.start_date || r.start_date <= v.e)) || (!r.end_date && r.start_date && r.start_date <= v.e && old))), open = L.filter((r) => !r.return_date && r.start_date && r.start_date <= (v.e || "9999") && (!r.end_date || r.end_date >= day)), sk = old ? [] : open.filter((r) => r.kind === v.k), hit = sk.find((r) => (!r.end_date && !v.e) || (r.end_date && v.e && FP_DAY(r.end_date, v.e) <= 3)), back = L.filter((r) => r.return_date && r.return_date > v.s).sort((a, b) => b.return_date.localeCompare(a.return_date))[0];
       const txt = `${v.t} من ${dm(v.s) || "؟"} إلى ${dm(v.e) || "؟"}${v.dest ? " — " + v.dest : ""}`;
-      if (!hit) {
+      if (!hit && !done) {
         if (sk.length) { const r = sk.sort((a, b) => (b.end_date || "9999").localeCompare(a.end_date || "9999"))[0]; if (v.e) out.push({ t: "diff", f: "end_date", txt: `نهاية ${r.leave_type}: في السيستم «${dm(r.end_date) || "فاضية"}» وفي الملف «${dm(v.e)}»`, rec: !r.end_date && !v.q ? "file" : "", why: [fpSwap(r.end_date) === v.e ? "نفس التاريخ بس اليوم والشهر متبدلين في واحد منهم" : "", r.decision_no ? `اللي في السيستم بقرار ${r.decision_no}، والقرار أدق` : "", v.q ? "مدة الملف مش سنين كاملة" : ""].filter(Boolean).join("، "), act: "skip", ops: r.decision_no && r.end_date ? [] : [{ t: "fac_leaves", op: "upd", id: r.id, row: r, after: { end_date: v.e } }] }); }
         else {
           const prev = L.filter((r) => r.kind === v.k && r.end_date && r.end_date > (v.s || "") && r.end_date < (v.e || "9999")).sort((a, b) => b.end_date.localeCompare(a.end_date))[0], start = prev ? addDaysTo(prev.end_date, 1) : v.s, why = [];
-          if (back) why.push(`متسجل إنه رجع للعمل ${dm(back.return_date)}`); if (open.length) why.push(`متسجل له ${open[0].leave_type} سارية`); if (v.q) why.push("المدة مش سنين كاملة، راجع التواريخ"); if (!v.s) why.push("من غير بداية"); if (!v.e) why.push("من غير نهاية"); if (v.dec) why.push(`ليها قرار ${v.dec} في كشف القرارات. طبّق كشف القرارات الأول وهتتسجل منه`);
-          const ask = !!(why.length); if (prev) why.push(`آخر مدة متسجلة نهايتها ${dm(prev.end_date)}، فهتتسجل من ${dm(start)}`);
-          if (start && !(v.e && start > v.e)) out.push({ t: "lv", txt, why: why.join("، ") || "مش متسجلة في السيستم", act: ask ? "skip" : "mark", rec: ask ? "" : "file", ops: [{ t: "fac_leaves", op: "ins", rec: { person_id: p.id, kind: v.k, leave_type: v.t, direction: v.dir || null, destination: v.dest || null, start_date: start, end_date: v.e || null, notes: `من قاعدة بيانات هيئة التدريس${prev ? ` (بداية المدة الأصلية ${dm(v.s)})` : ""}`, source: "قاعدة بيانات هيئة التدريس" } }] });
+          if (back) why.push(`متسجل إنه رجع للعمل ${dm(back.return_date)}`); if (open.length && !old) why.push(`متسجل له ${open[0].leave_type} سارية`); if (v.dec) why.push(`ليها قرار ${v.dec} في كشف القرارات. طبّق كشف القرارات الأول وهتتسجل منه`);
+          const ask = !!(why.length) || !v.s; if (!v.s) why.push("من غير بداية"); if (v.q) why.push("المدة مش سنين كاملة، راجع التواريخ"); if (!v.e) why.push("من غير نهاية، فهتتسجل مفتوحة"); if (old) why.push("خلصت ومتسجلش رجوع أو تجديد، فهتظهر في التنبيهات"); if (prev) why.push(`آخر مدة متسجلة نهايتها ${dm(prev.end_date)}، فهتتسجل من ${dm(start)}`);
+          if (start && !(v.e && start > v.e)) out.push({ t: "lv", txt, why: why.join("، ") || "مش متسجلة في السيستم", act: ask ? "skip" : "mark", rec: ask ? "" : "file", ops: [{ t: "fac_leaves", op: "ins", rec: { person_id: p.id, kind: v.k, leave_type: v.t, direction: v.dir || null, destination: v.dest || null, start_date: start, end_date: v.e || null, notes: `من قاعدة بيانات هيئة التدريس${v.q ? "، راجع التواريخ" : ""}${prev ? ` (بداية المدة الأصلية ${dm(v.s)})` : ""}`, source: "قاعدة بيانات هيئة التدريس" } }] });
         }
       }
     }
-    if (x.rank && !sameRank && p.rank && !(p.rank_kind === "متفرغ" && x.kind === "متفرغ" && p.rank === x.rank)) {
+    if (x.rank && !sameRank && p.rank && !(p.rank === x.rank && ((p.rank_kind === "متفرغ" && x.kind === "متفرغ") || facEmer(C.F, p.id)))) {
       const a = FAC_RANKS.indexOf(p.rank), b = FAC_RANKS.indexOf(x.rank), up = b >= 0 && (a < 0 || b < a); diff(p.rank === x.rank ? "rank_kind" : "rank", p.rank + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), x.rank + (x.kind !== "عادي" ? ` (${x.kind})` : ""), up && x.sen && !x.senQ ? "file" : "", up ? "الملف كاتب وظيفة أعلى: غالبًا فيه ترقية مش متسجلة في السيستم" : p.rank === x.rank ? "" : "السيستم كاتب وظيفة أعلى: غالبًا الملف هو القديم",
         Object.assign({ rank: x.rank, rank_kind: x.kind }, title ? {} : { grade: x.rank }, x.sen && !x.senQ ? { [title ? "title_date" : "rank_date"]: x.sen } : {}, FP_PFX[x.rank] ? { title_prefix: FP_PFX[x.rank] } : {})); }
-    else if (p.rank_kind !== x.kind && (p.rank_kind === "متفرغ" || x.kind === "متفرغ")) diff("rank_kind", p.rank_kind || "عادي", x.kind, "", x.kind === "متفرغ" ? "الملف كاتبه متفرغ. لو عدّى سن المعاش حوّله من «جودة البيانات»" : "", { rank_kind: x.kind });
+    else if (p.rank_kind !== x.kind && !facEmer(C.F, p.id) && (p.rank_kind === "متفرغ" || x.kind === "متفرغ")) diff("rank_kind", p.rank_kind || "عادي", x.kind, "", x.kind === "متفرغ" ? "الملف كاتبه متفرغ. لو عدّى سن المعاش حوّله من «جودة البيانات»" : "", { rank_kind: x.kind });
     if (sameRank) dates(title ? "title_date" : "rank_date", title ? p.title_date : p.rank_date, x.sen, x.senQ ? "تاريخ الملف كان شكله متبدل اليوم مع الشهر فاتعدل، راجعه على قرار الترقية" : x.senDec ? `الملف متراجع على القرار ${x.senDec}` : "", x.senDec ? "file" : "");
     dates("hire_date", p.hire_date, x.hire, x.hireDec ? `الملف متراجع على القرار ${x.hireDec}` : p.hire_virtual_date === x.hire ? "ده تاريخ التعيين الفرضي في السيستم" : "", x.hireDec ? "file" : "");
     const nb = facNidBirth(p.nid), xb = nb || x.birth; if (p.birth_date && xb && p.birth_date !== xb) dates("birth_date", p.birth_date, xb, nb ? "الصح من الرقم القومي" : "", nb ? "file" : "");
-    if (p.nid && x.nid && p.nid !== x.nid && !x.dup) diff("nid", p.nid, x.nid, !fpNidOk(p.nid) ? "file" : "", !fpNidOk(p.nid) ? "الرقم اللي في السيستم مكتوب غلط" : "الاتنين شكلهم سليم، راجع البطاقة", { nid: x.nid }, C.ix.nid.has(x.nid));
+    if (p.nid && x.nid && p.nid !== x.nid && !x.dup && !bad) diff("nid", p.nid, x.nid, "", "الاتنين شكلهم سليم، راجع البطاقة", { nid: x.nid }, C.ix.nid.has(x.nid));
     if (p.college && x.college && fpColKey(p.college) !== fpColKey(x.college)) diff("college", p.college, x.college, "", "نقل العضو بيغيّر أعداد الكليات، فراجعه من ملفه", null, true);
     return out;
   }
-  const frTerm = (p, e, d) => [{ t: "fac_terminations", op: "ins", rec: { person_id: p.id, termination_type: e.t, termination_date: d, authority: "رئيس الجامعة", notes: ["من قاعدة بيانات هيئة التدريس", e.txt && e.txt !== e.t ? e.txt : ""].filter(Boolean).join(" — ") } }];
+  const frTerm = (p, e, d, amb) => [{ t: "fac_terminations", op: "ins", rec: { person_id: p.id, termination_type: e.t, termination_date: d || null, authority: null, notes: ["من قاعدة بيانات هيئة التدريس", e.txt && e.txt !== e.t ? e.txt : "", !d ? "التاريخ ورقم القرار محتاجين استكمال" : amb ? "راجع اليوم والشهر على القرار" : ""].filter(Boolean).join(" — ") } }];
   async function fpRegister(C, data) {
     const F = C.F, P = data.people, seen = new Map(), rows = [], stat = { ok: 0, gone: 0 }; let tab = "", sub = "", lim = 200;
+    const goneRow = (x) => rows.push({ t: "gone", x, p: null, list: [], nid: x.nid && !x.dup ? x.nid : "", term: x.ended, need: !x.ended.d, txt: [x.ended.t + (x.ended.d ? " من " + dm(x.ended.d) : ""), x.rank, x.college].filter(Boolean).join(" — "), why: "ترك الخدمة ومش متسجل في السيستم. إضافته للأرشيف بس، ومش بتغيّر عدد اللي بالخدمة", act: "skip", ops: [] });
     const push = (x, p, L) => { L.forEach((r) => rows.push(Object.assign(r, { x, p }))); if (!L.length) stat.ok++; };
     for (let i = 0; i < P.length; i++) {
       const x = P[i], f = fpFind(x, C.ix); if (i % 400 === 0) { C.say(`جاري المقارنة… ${fmt(i)} من ${fmt(P.length)}`); await new Promise((r) => setTimeout(r)); }
       if (f.p && f.sure) { if (seen.has(f.p.id)) { rows.push({ t: "who", x, p: null, list: [f.p], txt: "متسجل في الملف مرتين", why: `السطر ${seen.get(f.p.id)} والسطر ${x.i} لنفس العضو`, act: "skip", ops: [] }); continue; } seen.set(f.p.id, x.i); push(x, f.p, frPlan(x, f.p, C)); }
-      else if (f.list.length) { if (x.ended && !f.list.some(facActive)) { stat.gone++; continue; } rows.push({ t: "who", x, p: f.p, list: f.list, txt: [x.rank, x.college].filter(Boolean).join(" — "), why: f.why, act: "skip", ops: [] }); }
-      else if (x.ended || !x.rank) stat.gone++; else rows.push({ t: "add", x, p: null, list: [], nid: x.nid && !x.dup ? x.nid : "", txt: [x.rank + (x.kind !== "عادي" ? ` (${x.kind})` : ""), x.dept, x.college].filter(Boolean).join(" — "), why: x.nid ? "" : "من غير رقم قومي سليم. اكتبه عشان يتضاف", act: "skip", rec: x.nid && !x.dup && x.kind !== "متفرغ" ? "file" : "", ops: [] });
+      else if (f.list.length) { if (x.ended && !f.list.some(facActive)) { stat.gone++; goneRow(x); continue; } rows.push({ t: "who", x, p: f.p, list: f.list, txt: [x.rank, x.college].filter(Boolean).join(" — "), why: f.why, act: "skip", ops: [] }); }
+      else if (x.ended) { stat.gone++; goneRow(x); } else if (x.rank) rows.push({ t: "add", x, p: null, list: [], nid: x.nid && !x.dup ? x.nid : "", txt: [x.rank + (x.kind !== "عادي" ? ` (${x.kind})` : ""), x.dept, x.college].filter(Boolean).join(" — "), why: x.nid ? "" : "من غير رقم قومي سليم. لو اتضاف هيتكتب قدامه «محتاج استكمال». ابحث عنه في الدليل الأول عشان ما يتكررش", act: "skip", rec: (x.nid && !x.dup && x.kind !== "متفرغ") || x.hireDec ? "file" : "", ops: [] });
     }
     const miss = F.people.filter((p) => facActive(p) && !seen.has(p.id) && !rows.some((r) => r.t === "who" && r.list.includes(p)));
-    const can = (r) => (r.t === "add" ? !!r.nid : r.ops.length > 0), LB = { add: "إضافة للسيستم", diff: "خد اللي في الملف", term: "تسجيل إنهاء الخدمة", lv: "تسجيل الإجازة", fill: "كمّل الفاضي" }, vis = () => rows.filter((r) => (!tab || r.t === tab) && (!sub || r.f === sub));
+    const NEWP = (r) => r.t === "add" || r.t === "gone", can = (r) => NEWP(r) || r.ops.length > 0, LB = { nid: "تصحيح الرقم القومي", gone: "إضافة للأرشيف كمنتهي", add: "إضافة للسيستم", diff: "خد اللي في الملف", term: "تسجيل إنهاء الخدمة", lv: "تسجيل الإجازة", fill: "كمّل الفاضي" }, vis = () => rows.filter((r) => (!tab || r.t === tab) && (!sub || r.f === sub));
     const html = (r, i) => `<tr><td><b>${esc(r.x.name)}</b><div class="hint">سطر ${r.x.i} في الملف</div>${r.p ? `<a class="hint" href="#/fac?t=dir&p=${r.p.id}" target="_blank">${esc(facFullName(r.p))} — ${esc([r.p.rank, r.p.college].filter(Boolean).join(" — "))}</a>` : ""}
-        ${r.t === "who" && r.list.length ? `<div><select data-c="${i}" style="max-width:280px"><option value="">اختار لو هو…</option>${fpOpt(r.list)}</select></div>` : ""}${r.t === "add" ? `<div><input data-n="${i}" class="ltr" inputmode="numeric" maxlength="14" placeholder="الرقم القومي" value="${esc(r.nid)}" style="max-width:190px"></div>` : ""}</td>
+        ${r.t === "who" && r.list.length ? `<div><select data-c="${i}" style="max-width:280px"><option value="">اختار لو هو…</option>${fpOpt(r.list)}</select></div>` : ""}${NEWP(r) ? `<div><input data-n="${i}" class="ltr" inputmode="numeric" maxlength="14" placeholder="الرقم القومي" value="${esc(r.nid)}" style="max-width:190px"></div>` : ""}</td>
       <td>${esc(r.txt)}${r.need ? `<div><label class="hint">تاريخ الإنهاء <input type="date" data-d="${i}" value="${r.d || ""}" style="width:auto"></label></div>` : ""}</td><td><span class="badge" style="background:${FR_T[r.t][1]};color:#fff">${FR_T[r.t][0]}</span>${r.rec === "file" && r.t === "diff" ? ` <span class="badge ok">الملف أقرب للصح</span>` : ""}<div class="hint">${esc(r.why || "")}</div></td>
       <td>${can(r) ? `<select data-a="${i}"><option value="skip">سيبه زي ما هو</option><option value="mark" ${r.act === "mark" ? "selected" : ""}>${LB[r.t]}</option></select>` : `<span class="hint">للمراجعة بس</span>`}</td></tr>`;
     const draw = () => {
@@ -9472,8 +9520,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       C.out.querySelectorAll("[data-tab]").forEach((x) => { x.onclick = (e) => { e.preventDefault(); tab = x.dataset.tab; sub = ""; lim = 200; draw(); }; }); C.out.querySelectorAll("[data-sub]").forEach((x) => { x.onclick = (e) => { e.preventDefault(); sub = x.dataset.sub; lim = 200; draw(); }; });
       C.out.querySelectorAll("[data-all]").forEach((b) => { b.onclick = () => { const k = b.dataset.all; vis().filter(can).forEach((r) => { if (k !== "rec" || r.rec === "file") r.act = k === "skip" ? "skip" : "mark"; }); again(); }; });
       on("a", "onchange", (r, x) => { r.act = x.value; again(); });
-      on("d", "onchange", (r, x) => { const v = x.value; if (v && v > today()) { alertBox("التاريخ في المستقبل."); return again(); } r.d = v; r.ops = v ? frTerm(r.p, r.term, v) : []; r.act = v ? "mark" : "skip"; again(); });
-      on("n", "onchange", (r, x) => { const v = toEn(x.value).replace(/\D/g, ""), w = v && (fpNidMsg(v, r.x.birth) || (C.ix.nid.has(v) ? `الرقم ده متسجل باسم «${C.ix.nid.get(v).p.name}»` : "")); if (w) { alertBox(w); return again(); } r.nid = v; r.act = v ? "mark" : "skip"; again(); });
+      on("d", "onchange", (r, x) => { const v = x.value; if (v && v > today()) { alertBox("التاريخ في المستقبل."); return again(); } r.d = v; if (r.p) r.ops = frTerm(r.p, r.term, v); r.act = "mark"; again(); });
+      on("n", "onchange", (r, x) => { const v = toEn(x.value).replace(/\D/g, ""), w = v && (fpNidMsg(v, r.x.birth) || (C.ix.nid.has(v) ? `الرقم ده متسجل باسم «${C.ix.nid.get(v).p.name}»` : "")); if (w) { alertBox(w); return again(); } r.nid = v; if (v) r.act = "mark"; again(); });
       on("c", "onchange", (r, x) => { const p = F.byId.get(+x.value); if (!p) return; if (seen.has(p.id)) return alertBox(`العضو ده اتطابق مع السطر ${seen.get(p.id)} في الملف.`); seen.set(p.id, r.x.i); rows.splice(rows.indexOf(r), 1, ...frPlan(r.x, p, C).map((o) => Object.assign(o, { x: r.x, p }))); again(); });
       if ($h("#fpMore")) $h("#fpMore").onclick = () => { lim += 400; again(); }; $h("#fpX").onclick = sheet; $h("#fpGo").onclick = apply;
     };
@@ -9483,7 +9531,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const n = (t) => [...by.values()].flat().filter((r) => r.t === t).length; if (!confirm(`هيتطبّق على ${by.size} عضو:\n${Object.keys(LB).filter(n).map((t) => `• ${LB[t]}: ${n(t)}`).join("\n")}\nتكمّل؟`)) return;
       const Q = [...by.values()].map((L) => async (log) => {
         for (const r of L) try {
-          if (r.t === "add") { const c = C.col(r.x.college); r.p = await fpAddPerson(fpPerson(r.nid, { ...r.x, college: c, dept: C.dept(c, r.x.dept), sen: r.x.senQ ? null : r.x.sen, source: "قاعدة بيانات هيئة التدريس" }), log); const lv = r.x.lv && !r.x.lv.skip && !r.x.lv.q ? frPlan(r.x, r.p, C).filter((o) => o.t === "lv" && o.act === "mark") : []; if (lv.length) await fpRun(lv.flatMap((o) => o.ops), r.p, C.H, log); }
+          if (NEWP(r)) { const c = C.col(r.x.college); r.p = await fpAddPerson(fpPerson(r.nid, { ...r.x, college: c, dept: C.dept(c, r.x.dept), sen: r.x.senQ ? null : r.x.sen, todo: r.x.hireDec ? FP_TODO : "", source: "قاعدة بيانات هيئة التدريس" }), log); if (r.t === "gone") { await fpRun(frTerm(r.p, r.x.ended, r.d || r.x.ended.d, r.x.amb), r.p, C.H, log); r.res = "اتسجل"; r.done = true; continue; } const lv = r.x.lv && !r.x.lv.skip ? frPlan(r.x, r.p, C).filter((o) => o.t === "lv" && o.act === "mark") : []; if (lv.length) await fpRun(lv.flatMap((o) => o.ops), r.p, C.H, log); }
           else await fpRun(r.ops, r.p, C.H, log);
           r.res = "اتسجل"; r.done = true;
         } catch (e) { r.bad = true; r.res = e.message; } });
