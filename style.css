@@ -161,3 +161,17 @@ td .badge{white-space:nowrap}
 
 @media (min-width:761px){.topbar .who{display:inline-flex;align-items:center;gap:7px}}
 .me-ph{width:30px;height:30px;border-radius:50%;flex:none;background:#d4a017 center/cover no-repeat;border:2px solid #fff;color:#12365a;font-weight:700;font-size:14px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+/* v117: القوائم المنسدلة الموحّدة + البيانات الناقصة */
+input.pk,input[data-pick],input[list]{background-image:linear-gradient(45deg,transparent 50%,#667085 50%),linear-gradient(135deg,#667085 50%,transparent 50%);background-size:5px 5px;background-position:left 10px center,left 15px center;background-repeat:no-repeat;padding-left:26px}
+input[list]::-webkit-calendar-picker-indicator{display:none!important}
+input.pk-bad{border-color:#b42318!important;background-color:#fff4f2}
+#pkP{position:absolute;z-index:60;display:none;max-height:280px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0003;font-size:14px;direction:rtl}
+#pkP>div{padding:8px 12px;cursor:pointer;border-bottom:1px solid #f1f4f8}
+#pkP>div:hover,#pkP>div.on{background:#eef4ff}
+#pkP>.pk-add{color:#175cd3;font-weight:700;background:#f6f8fb}
+#pkP>.pk-no{color:var(--muted);cursor:default;font-size:12.5px}
+.miss{font:inherit;font-size:11.5px;border:1px dashed #b8860b;background:#fff8e1;color:#7a5200;border-radius:7px;padding:1px 7px;cursor:pointer;white-space:nowrap}
+.ptbl td.pa{white-space:normal;min-width:150px}
+.ptbl td.pa .btn{margin:1px 0}
+#aForm,#lForm,#formBox,#fsf{scroll-margin-top:120px}
+@media (max-width:760px){.filters label[style*="span 2"],.filters label[style*="span 3"]{grid-column:1/-1!important}#aForm,#lForm,#formBox,#fsf{scroll-margin-top:10px}}
