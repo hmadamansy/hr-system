@@ -1,6 +1,6 @@
 // Service worker بسيط: الشبكة أولًا دايمًا (عشان التحديثات توصل فورًا)، والنسخة المخزّنة بتستخدم بس لو مفيش نت.
 // ما بيخزّنش أي بيانات من السيرفر (Supabase)، بس ملفات الواجهة.
-const CACHE = "hr-shell-v129";
+const CACHE = "hr-shell-v130";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {
