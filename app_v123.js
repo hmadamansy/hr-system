@@ -4294,9 +4294,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <div class="tabs no-print">${[["list", "البيان"], ["alerts", "التنبيهات"], ["stats", "الإحصائيات"]].map(([t, l]) => `<a class="tab ${t === tab ? "on" : ""}" href="#/acad?t=${t}">${l}</a>`).join("")}</div>
       <div id="aForm"></div><div id="aBox"><div class="empty">جاري التحميل…</div></div></div>`);
     let rows; try { rows = await fetchAll("academic_posts", "*", (q) => q.eq("archived", false)); } catch (err) { $("#aBox").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
-    ACAD_ROWS = rows;
+    ACAD_ROWS = rows; if (!$("#aBox")) return;
     if (!ro) $("#aAdd").onclick = () => acadForm(null);
-    const box = $("#aBox"); let scBy = new Map(); try { scBy = await acadScansByRow(rows); } catch (e) {}
+    const box = $("#aBox"); let scBy = new Map(); try { scBy = await acadScansByRow(rows); } catch (e) {} if (!box.isConnected) return;
     const exportRows = (L, title) => ({ pdf: () => { const w = openDoc(title); fillDoc(w, title, [reportPage({ key: "academic", title, sub: `حتى ${dm(today())}`, cols: A_COLS.map((c) => c[0]), rows: L.map((r) => A_COLS.map((c) => c[1](r) ?? "")) })], { landscape: true }); },
       csv: () => downloadCsv(title, A_COLS.map((c) => c[0]), L.map((r) => A_COLS.map((c) => c[1](r) ?? ""))) });
     const gap = (r, ...ks) => ro ? "" : acadMiss(r).filter(([k]) => ks.includes(k)).map(([k, l]) => `<button type="button" class="miss no-print" data-ae="${r.id}" data-k="${k}">+ ${l}</button>`).join(" ");
