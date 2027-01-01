@@ -1479,13 +1479,47 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       a.download = title.replace(/[\\/:*?"<>|]/g, " ").slice(0, 80) + ".doc"; d.body.appendChild(a); a.click(); a.remove();
     };
   }
-  function downloadCsv(name, cols, rows) {
-    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = "﻿" + [cols, ...rows].map((r) => r.map(q).join(",")).join("\r\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = name + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+  // كل كشوف Excel بتطلع من هنا: ملف xlsx حقيقي (عربي من اليمين، كل بيان في عموده، الأرقام القومية نص كامل، الفلوس أرقام، التواريخ تواريخ)
+  const XL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const xlEsc = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const xlCol = (n) => { let c = ""; for (n++; n; n = Math.floor((n - 1) / 26)) c = String.fromCharCode(65 + (n - 1) % 26) + c; return c; };
+  function xlVal(v) {   // [النوع، القيمة، الشكل]: n رقم، d تاريخ، s نص
+    if (v == null || v === "") return ["", "", 2]; if (typeof v === "number") return isFinite(v) ? ["n", v, Number.isInteger(v) ? 2 : 3] : ["", "", 2]; if (v instanceof Date) v = dm(v);
+    const t = String(v).replace(/^\t+/, "").replace(/\r\n?/g, "\n").trim(); let m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(t), y, mo, d;
+    if (m) [y, mo, d] = [+m[1], +m[2], +m[3]]; else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) [d, mo, y] = [+m[1], +m[2], +m[3]];
+    if (m && (y > 1900 || (y === 1900 && mo > 2)) && y < 2200) { const u = new Date(Date.UTC(y, mo - 1, d)); if (u.getUTCMonth() === mo - 1 && u.getUTCDate() === d) return ["d", Math.round(u.getTime() / 864e5) + 25569, 4]; }
+    if (/^-?\d{1,12}\.\d{1,3}$/.test(t)) return ["n", +t, 3];
+    if (/^[\u200e\u200f\u061c]*-?[٠-٩٬]+(٫[٠-٩]+)?$/.test(t)) { const e = t.replace(/[^٠-٩٫-]/g, "").replace(/[٠-٩]/g, (c) => c.charCodeAt(0) - 0x660).replace("٫", "."); if (e.length < 15 && !/^-?0\d/.test(e)) return ["n", +e, e.includes(".") ? 3 : 2]; }
+    return ["s", t.slice(0, 32000), 2]; }
+  async function xlZip(files) {
+    const T = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }), crc = (b) => { let c = -1; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+    const out = [], dir = []; let at = 0; const rec = (sig, n) => { const v = new DataView(new ArrayBuffer(n)); v.setUint32(0, sig, true); return v; };
+    for (const [name, text] of files) { const nm = new TextEncoder().encode(name), raw = new TextEncoder().encode(text); let z = raw, mt = 0;
+      if (window.CompressionStream) try { z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()); mt = 8; } catch (e) { z = raw; mt = 0; }
+      const put = (v, o) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, mt, true); v.setUint16(o + 8, 0x21, true); v.setUint32(o + 10, crc(raw), true); v.setUint32(o + 14, z.length, true); v.setUint32(o + 18, raw.length, true); v.setUint16(o + 22, nm.length, true); };
+      const h = rec(0x04034b50, 30), c = rec(0x02014b50, 46); put(h, 4); c.setUint16(4, 20, true); put(c, 6); c.setUint32(42, at, true); out.push(h, nm, z); dir.push(c, nm); at += 30 + nm.length + z.length; }
+    const n = dir.reduce((a, x) => a + x.byteLength, 0), e = rec(0x06054b50, 22); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, n, true); e.setUint32(16, at, true);
+    return new Blob([...out, ...dir, e], { type: XL_MIME }); }
+  async function downloadXlsx(name, cols, rows) {
+    const nc = Math.max(1, cols.length, ...rows.slice(0, 1).map((r) => r.length)), W = Array(nc).fill(6), ref = (r, c) => xlCol(c) + r, body = []; const H = cols.map((c) => String(c ?? "").trim());
+    const cell = (r, c, [t, v, s]) => t === "s" ? `<c r="${ref(r, c)}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xlEsc(v)}</t></is></c>` : `<c r="${ref(r, c)}" s="${s}">${t ? `<v>${v}</v>` : ""}</c>`;
+    const wide = (c, v) => { const n = Math.max(...String(v).split("\n").map((x) => x.length)); if (n > W[c]) W[c] = Math.min(n, 55); };
+    H.forEach((h, c) => wide(c, h)); body.push(`<row r="1" ht="24" customHeight="1">${H.map((h, c) => cell(1, c, ["s", h, 1])).join("")}</row>`);
+    rows.forEach((r, i) => { const R = i + 2; let x = ""; for (let c = 0; c < r.length; c++) { const v = xlVal(r[c]); if (c >= W.length) W.push(6); wide(c, v[0] === "d" ? "00/00/0000" : v[1]); x += cell(R, c, v); } body.push(`<row r="${R}">${x}</row>`); });
+    const last = ref(Math.max(1, rows.length + 1), Math.max(0, H.length - 1)), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = "http://schemas.openxmlformats.org/", sm = M + "spreadsheetml/2006/main", rl = M + "officeDocument/2006/relationships";
+    const al = (h) => `<alignment horizontal="${h}" vertical="center" wrapText="1" readingOrder="2"/>`, bd = '<border><left style="thin"><color rgb="FFD5DAE1"/></left><right style="thin"><color rgb="FFD5DAE1"/></right><top style="thin"><color rgb="FFD5DAE1"/></top><bottom style="thin"><color rgb="FFD5DAE1"/></bottom><diagonal/></border>';
+    const xf = (n, f, l, h) => `<xf numFmtId="${n}" fontId="${f}" fillId="${l}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al(h)}</xf>`;
+    const sheet = (String(name).replace(/[\\/:*?"<>|[\]']/g, " ").replace(/\s+/g, " ").trim().slice(0, 31).trim()) || "كشف";
+    const blob = await xlZip([
+      ["[Content_Types].xml", `${X}<Types xmlns="${M}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${XL_MIME}.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+      ["_rels/.rels", `${X}<Relationships xmlns="${M}package/2006/relationships"><Relationship Id="rId1" Type="${rl}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ["xl/workbook.xml", `${X}<workbook xmlns="${sm}" xmlns:r="${rl}"><sheets><sheet name="${xlEsc(sheet)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xlEsc(sheet)}'!$A$1:${last.replace(/([A-Z]+)(\d+)/, "$$$1$$$2")}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'${xlEsc(sheet)}'!$1:$1</definedName></definedNames></workbook>`],
+      ["xl/_rels/workbook.xml.rels", `${X}<Relationships xmlns="${M}package/2006/relationships"><Relationship Id="rId1" Type="${rl}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rl}/styles" Target="styles.xml"/></Relationships>`],
+      ["xl/styles.xml", `${X}<styleSheet xmlns="${sm}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\/mm\\/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12355B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${bd}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(49, 1, 2, "center")}${xf(0, 0, 0, "right")}${xf(4, 0, 0, "right")}${xf(164, 0, 0, "right")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+      ["xl/worksheets/sheet1.xml", `${X}<worksheet xmlns="${sm}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${W.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${Math.round(w * 1.15 + 4)}" customWidth="1"/>`).join("")}</cols><sheetData>${body.join("")}</sheetData><autoFilter ref="A1:${last}"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${H.length > 6 ? "landscape" : "portrait"}" fitToWidth="1" fitToHeight="0"/><ignoredErrors><ignoredError sqref="A1:${last}" numberStoredAsText="1"/></ignoredErrors></worksheet>`]]);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (String(name).replace(/[\\/:*?"<>|\n\t]/g, " ").replace(/\s+/g, " ").trim() || "كشف") + ".xlsx"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
+  const downloadCsv = (name, cols, rows) => { downloadXlsx(name, cols, rows).catch((e) => alertBox("تعذّر تجهيز ملف Excel: " + e.message)); };
 
   // ---------- بيانات الموظف للصياغة (تذكير وتأنيث ولقب)
   const NUMS = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"];
@@ -7672,7 +7706,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     let L = F.people.filter((p) => (!col || p.college === col) && (!dep || p.dept === dep) && (!rk || p.rank === rk) && (st === "الكل" || (st === "متفرغ" ? p.rank_kind === "متفرغ" : st === "بالخدمة" ? facActive(p) : (p.status || "") !== "بالخدمة"))
       && (!qn || norm(p.name).includes(qn) || (p.nid || "").startsWith(toEn(q))));
     L = L.sort((a, b) => facCmpAr(a.college || "ي", b.college || "ي") || facCmpAr(a.dept || "ي", b.dept || "ي") || FAC_RANKS.indexOf(a.rank) - FAC_RANKS.indexOf(b.rank) || facCmpAr(a.name, b.name));
-    const row = (p) => [facFullName(p), p.nid, p.college || "", p.dept || "", p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), dm(facSeniority(p)), facStatusTxt(F, p, day).join(" | ")];
+    const row = (p) => [facFullName(p), p.nid, p.college || "", p.dept || "", (p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), dm(facSeniority(p)), facStatusTxt(F, p, day).join(" | ")];
     const H = ["الاسم", "الرقم القومي", "الكلية", "القسم", "الوظيفة", "الأقدمية في الوظيفة", "الموقف الحالي"];
     box.innerHTML = `<form id="dirf" class="filters" style="grid-template-columns:1.5fr 1.2fr 1.2fr 1fr 1fr auto"><label>بحث (الاسم أو الرقم القومي)<input name="q" value="${esc(q)}"></label>
       <label>الكلية${facSel("col", cols, col)}</label><label>القسم${facSel("dep", depts, dep)}</label><label>الوظيفة${facSel("rk", FAC_RANKS, rk)}</label>
@@ -7707,7 +7741,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const p = F.byId.get(id); if (!p) { box.innerHTML = `<div class="msg err">العضو غير موجود.</div>`; return; }
     const day = today(), L = F.leaves.concat(F.lvWd || []).filter((l) => l.person_id === id).sort((a, b) => (b.start_date || "").localeCompare(a.start_date || "")), ex = p.extra || {};
     const posAll = facPostAll(F, p), posNow = facPostOf(F, p);
-    const kv = [["الرقم القومي", p.nid], ["الكلية", p.college], ["القسم", p.dept], ["الوظيفة", p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : "")], ["الدرجة المالية الفعلية", p.grade], ["الحالة", p.status],
+    const kv = [["الرقم القومي", p.nid], ["الكلية", p.college], ["القسم", p.dept], ["الوظيفة", (p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : "")], ["الدرجة المالية الفعلية", p.grade], ["الحالة", p.status],
       ["تاريخ التعيين", dm(p.hire_date)], ["تاريخ شغل الدرجة (الأقدمية)", dm(p.rank_date)], ["تاريخ اللقب العلمي", dm(p.title_date)], ["تاريخ استلام العمل", dm(p.receive_date)], ["تاريخ الميلاد", dm(p.birth_date)], ["محل الميلاد", p.birth_place],
       ["النوع", p.gender], ["تاريخ المعاش", dm(p.pension_date)], ["المؤهل", [p.qualification, p.qual_year].filter(Boolean).join(" — ")], ["التخصص", [p.spec_general, p.spec_fine].filter(Boolean).join(" — ")], ["العمل القائم به", p.assigned_work],
       ["الموبايل", p.phone], ["العنوان", p.address], ["الرقم التأميني", p.insurance_no], ["الموقف من التجنيد", p.military], ["الدكتوراه", ex.phd], ["الماجستير", ex.master], ["عنوان الرسالة", ex.thesis], ["الموقف الحالي", facStatusTxt(F, p, day).join(" | ")]];
@@ -7749,7 +7783,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const L = facCouncilSort(F.people.filter((p) => facActive(p) && p.college === college && facTitleRank(p) === rk && (o.emeritus || p.rank_kind !== "متفرغ")), o.order);
       if (!L.length) return "";
       let n = 0, last = null; const rows = L.map((p) => { let dv = ""; if (o.order !== "hire" && o.order !== "name" && (p.dept || "") !== last) { last = p.dept || ""; dv = `<tr><td class="dv" colspan="6">${esc(last || "(بدون قسم محدد)")}</td></tr>`; }
-        return dv + `<tr><td>${++n}</td><td>${esc(facFullName(p))}</td><td>${esc(p.dept || "—")}</td><td>${dm(facSeniority(p))}</td><td>${esc(p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""))}</td><td>${esc(facStatusTxt(F, p, day).join(" | "))}</td></tr>`; }).join("");
+        return dv + `<tr><td>${++n}</td><td>${esc(facFullName(p))}</td><td>${esc(p.dept || "—")}</td><td>${dm(facSeniority(p))}</td><td>${esc((p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""))}</td><td>${esc(facStatusTxt(F, p, day).join(" | "))}</td></tr>`; }).join("");
       return `<h4 style="margin:10px 0 4px">${label} <span class="hint">(${L.length})</span></h4><table class="d r"><thead><tr><th style="width:5%">م</th><th style="width:30%">الاسم</th><th style="width:19%">القسم العلمي</th><th style="width:12%">الأقدمية في الوظيفة</th><th style="width:13%">الوظيفة</th><th style="width:21%">الموقف (إجازة / منصب ونهايته)</th></tr></thead><tbody>${rows}</tbody></table>`;
     }).join("");
     return sections ? { college, html: `<div class="pg">${facCss}${letterhead("faculty")}<p class="t">${esc(college)}</p><p class="c">بيان بأعضاء مجلس الكلية مرتبين بالأقدمية في الوظيفة الحالية داخل كل قسم — حتى ${dm(day)}</p>${sections}${signs(signOf("report"))}</div>` } : null;
@@ -7767,7 +7801,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $("#cof").onsubmit = (e) => { e.preventDefault(); const u = new URLSearchParams(new FormData(e.target)); location.hash = "#/fac?t=councils&" + u; };
     $("#cop").onclick = () => pages.length && facPrint("مجالس الكليات" + (col ? " — " + col : ""), pages.map((p) => p.html));
     $("#cox").onclick = () => { const rows = []; pages.forEach(({ college }) => groups.forEach(([rk, label]) => { let n = 0; facCouncilSort(F.people.filter((p) => facActive(p) && p.college === college && facTitleRank(p) === rk && (em || p.rank_kind !== "متفرغ")), ord)
-        .forEach((p) => rows.push([college, label, ++n, facFullName(p), p.dept || "", dm(facSeniority(p)), p.rank + (p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), facStatusTxt(F, p, today()).join(" | ")])); }));
+        .forEach((p) => rows.push([college, label, ++n, facFullName(p), p.dept || "", dm(facSeniority(p)), (p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), facStatusTxt(F, p, today()).join(" | ")])); }));
       downloadCsv("مجالس الكليات", ["الكلية", "الفئة", "م", "الاسم", "القسم العلمي", "الأقدمية في الوظيفة", "الوظيفة", "الموقف"], rows); };
   }
 
@@ -8390,7 +8424,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
   async function facDupUI(box, F) {
     if (!facW()) return; const L = facDupFind(F), host = document.createElement("div"); (box.querySelector(".stats") || box).insertAdjacentElement("afterend", host);
-    const one = (p) => `<a href="#/fac?t=dir&p=${p.id}">${esc(facFullName(p))}</a><div class="hint">${esc([p.rank ? p.rank + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : "") : "من غير وظيفة", p.college || "من غير كلية", p.dept].filter(Boolean).join(" — "))}<br>قومي: <bdi>${esc(p.nid || "—")}</bdi> — ميلاد: ${dm(p.birth_date) || "—"}${facActive(p) ? "" : ` — ${esc(p.status)}`}</div>`;
+    const one = (p) => `<a href="#/fac?t=dir&p=${p.id}">${esc(facFullName(p))}</a><div class="hint">${esc([p.rank ? (p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : "") : "من غير وظيفة", p.college || "من غير كلية", p.dept].filter(Boolean).join(" — "))}<br>قومي: <bdi>${esc(p.nid || "—")}</bdi> — ميلاد: ${dm(p.birth_date) || "—"}${facActive(p) ? "" : ` — ${esc(p.status)}`}</div>`;
     host.innerHTML = `<div class="card" id="fdup"><h3 style="margin-top:0">أعضاء متسجلين مرتين <span class="badge">${fmt(L.length)}</span></h3>${L.length ? `<p class="hint">نفس الاسم، ومفيش اختلاف في تاريخ الميلاد. السجل المكرر بيتحسب عضو زيادة في كل الإحصائيات. منهم <b>${fmt(L.filter((x) => x.d.college === FAC_OTHER).length)}</b> متسجلين على «${FAC_OTHER}».</p><p><button class="btn light" id="fdo">عرض ومراجعة</button></p>` : `<p class="hint">مفيش سجلات مكررة.</p>`}<div id="fdl"></div></div>`;
     if (!L.length) return; const open = async () => {
       const out = $("#fdl"), ids = L.map((x) => x.d.id), PR = new Map(), WG = new Map(), all = [...new Set([...ids, ...L.map((x) => x.k.id)])]; out.innerHTML = `<p class="hint">بيراجع الترقيات والأجور والقرارات…</p>`; let scans = [];
@@ -9639,7 +9673,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       }
     }
     if (x.rank && !sameRank && p.rank && !(p.rank === x.rank && ((p.rank_kind === "متفرغ" && x.kind === "متفرغ") || facEmer(C.F, p.id)))) {
-      const a = FAC_RANKS.indexOf(p.rank), b = FAC_RANKS.indexOf(x.rank), up = b >= 0 && (a < 0 || b < a); diff(p.rank === x.rank ? "rank_kind" : "rank", p.rank + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), x.rank + (x.kind !== "عادي" ? ` (${x.kind})` : ""), up && x.sen && !x.senQ ? "file" : "", up ? "الملف كاتب وظيفة أعلى: غالبًا فيه ترقية مش متسجلة في السيستم" : p.rank === x.rank ? "" : "السيستم كاتب وظيفة أعلى: غالبًا الملف هو القديم",
+      const a = FAC_RANKS.indexOf(p.rank), b = FAC_RANKS.indexOf(x.rank), up = b >= 0 && (a < 0 || b < a); diff(p.rank === x.rank ? "rank_kind" : "rank", (p.rank || "") + (p.rank_kind && p.rank_kind !== "عادي" ? ` (${p.rank_kind})` : ""), x.rank + (x.kind !== "عادي" ? ` (${x.kind})` : ""), up && x.sen && !x.senQ ? "file" : "", up ? "الملف كاتب وظيفة أعلى: غالبًا فيه ترقية مش متسجلة في السيستم" : p.rank === x.rank ? "" : "السيستم كاتب وظيفة أعلى: غالبًا الملف هو القديم",
         Object.assign({ rank: x.rank, rank_kind: x.kind }, title ? {} : { grade: x.rank }, x.sen && !x.senQ ? { [title ? "title_date" : "rank_date"]: x.sen } : {}, FP_PFX[x.rank] ? { title_prefix: FP_PFX[x.rank] } : {})); }
     else if (p.rank_kind !== x.kind && !facEmer(C.F, p.id) && (p.rank_kind === "متفرغ" || x.kind === "متفرغ")) diff("rank_kind", p.rank_kind || "عادي", x.kind, "", x.kind === "متفرغ" ? "الملف كاتبه متفرغ. لو عدّى سن المعاش حوّله من «جودة البيانات»" : "", { rank_kind: x.kind });
     if (sameRank) dates(title ? "title_date" : "rank_date", title ? p.title_date : p.rank_date, x.sen, x.senQ ? "تاريخ الملف كان شكله متبدل اليوم مع الشهر فاتعدل، راجعه على قرار الترقية" : x.senDec ? `الملف متراجع على القرار ${x.senDec}` : "", x.senDec ? "file" : "");
@@ -10639,6 +10673,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     // 7) التدريب والتقويم
     h += sec("التدريب وتقويم الأداء", `<div class="kp"><div class="kc"><b>—</b><span>ساعات التدريب لكل موظف</span><small>يتفعّل بعد إضافة شاشة الدورات التدريبية</small></div><div class="kc"><b>—</b><span>توزيع تقديرات الأداء</span><small>يتفعّل بعد إضافة شاشة تقويم الأداء</small></div></div>`);
     box.innerHTML = h;
+    if (!$("#kpPrint")) return;
     $("#kpPrint").onclick = () => { const w = openDoc("مؤشرات الأداء"); fillDoc(w, "مؤشرات الأداء", [`<style>${V51_CSS}body{font-family:Tahoma,Arial}</style><div style="padding:8mm;direction:rtl"><img src="${LOGO()}" style="height:18mm"><h2 style="color:#12365a">لوحة مؤشرات الأداء — جامعة العاصمة</h2><div>حتى ${dmy(day)}</div>${h}</div>`], { landscape: false }); };
     const tg = $("#kpTg");
     if (tg) tg.onclick = () => {
