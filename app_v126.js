@@ -4805,6 +4805,30 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     else if (p.base && Math.abs(cur.nw - p.base) > 0.05) out.push(`الأجر الوظيفي قبلها ${money(p.base)} في القرار و${money(cur.nw)} في السيستم`);
     return out;
   }
+  // ترقية قديمة بتتسجل كحركة بس: شاشة الترقيات + صحيفة الأجور + الصورة، ومن غير أي تغيير في المسمى أو المستوى أو تاريخه في ملف الموظف
+  function pkKeep(it, p, e, L, dec, note, pay) {
+    const ops = [], info = [], did = [], nk = (s) => norm(s || "").replace(/المستوي|المستوى|[\s()]/g, ""), ents = pay.ents || [], pw = pay.pw || null, no = String(it.no);
+    const lv = (s) => { const x = parseLevel(String(s || "").replace(/^\s*المستو[ىي]\s+/, "")); return x.i < 0 ? null : x.i * 10 + ({ "ا": 0, "ب": 1, "ج": 2 }[x.letter] ?? 5); }, to = lv(p.level), at = lv(e.job_level);
+    const dup = L.find((r) => (pkNo(r.decision_number) === no && (!r.decision_date || String(r.decision_date).slice(0, 4) === it.date.slice(0, 4))) || r.effective_date === it.from || (nk(r.to_level) === nk(p.level) && r.effective_date && r.effective_date >= addDaysTo(it.from, -45) && r.effective_date <= addDaysTo(it.date, 45)));
+    const txt = `ترقية من ${p.from} إلى ${p.level} من ${dm(it.from)}`;
+    if (p.bad) { info.push(p.bad); return { st: "ask", why: p.bad, ops, txt: `ترقية من ${p.from}`, info }; }
+    if (!dup) {
+      // التراجع بيأرشف الترقية، وقاعدة البيانات ساعتها بتنزّل المستوى لو هو نفس مستوى وتاريخ الترقية. بنحمي الملف من ده
+      ops.push({ t: "promotions", op: "ins", keep: true, rec: Object.assign({ employee_id: e.id, from_level: p.from || null, to_level: p.level, effective_date: it.from, authority: it.auth, notes: [p.was ? "المسمى وقت الترقية: " + p.was : "", p.at ? "الجهة وقتها: " + p.at : "", note].filter(Boolean).join(" | ") }, dec) }); did.push(txt);
+    } else info.push(`الترقية متسجلة قبل كده (${dup.to_level || ""} من ${dm(dup.effective_date)})${dup.decision_number ? " بقرار " + dup.decision_number : ""}`);
+    const behind = at != null && to != null && at > to;
+    if (behind) info.push(`مستواه في ملفه لسه «${e.job_level}». مش هيتغيّر من هنا، راجعه`); else if (at == null) info.push("مفيش مستوى في ملفه. مش هيتكتب من هنا، راجعه");
+    let risky = false, wtxt = "";
+    if (it.pct && !ents.some((x) => /ترقي/.test(x.kind || "") && Math.abs(Date.parse(x.eff_date) - Date.parse(it.from)) <= 45 * 864e5)) {
+      const row = { employee_id: e.id, eff_date: it.from, kind: "ترقية", mode: "نسبة", value: it.pct, level_label: p.level, note: `علاوة ترقية ${it.pct}% بالقرار ${no} بتاريخ ${dm(it.date)}${it.note ? " — " + it.note : ""}` };
+      const calc = (E2) => { const c = salCompute(entsBySource(E2, pw, srcOf(e, E2, pw))).cur; return c ? r2(c.nw) : null; }, a = calc(ents), b = calc([...ents, { ...row, id: 1e15 }].sort(incSort));
+      risky = a !== b; wtxt = `علاوة ترقية ${it.pct}% في الأجور`;
+      if (risky) info.push(`علاوة الـ${it.pct}% هتغيّر أجره الحالي في السيستم من ${a == null ? "—" : money(a)} إلى ${b == null ? "—" : money(b)}`);
+      ops.push({ t: "salary_entries", op: "ins", risky, rec: row }); if (!risky) did.push(wtxt);
+    }
+    const sure = ops.filter((o) => !o.risky).length;
+    return { st: sure ? "new" : ops.length ? "ask" : "same", why: sure ? "" : ops.length ? `الناقص ${wtxt} بس` : "الترقية والعلاوة متسجلين قبل كده", ops, txt: did.join(" + ") || txt, info, behind: behind || at == null, risky };
+  }
   // يحدد لكل (قرار + شخص) هيتعمل إيه. have = سجلات الموظف في كل جدول. بيرجّع { st: new|same|ask|attach, why, ops, txt }
   function pkPlan(it, p, e, have, ents, to, pay) {
     const no = String(it.no), yr = (d) => String(d || "").slice(0, 4), dec = { decision_number: no, decision_date: it.date }, note = ["من كشف القرارات", it.note].filter(Boolean).join(" — ");
@@ -4834,6 +4858,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (ended) why.push(`حالته «${e.service_status}»`);
       ops.push({ t: "incentives", op: "ins", rec }); return R(why.length ? "ask" : "new", "", txt);
     }
+    if (it.kind === "promo" && it.keep) return pkKeep(it, p, e, live(have.promotions), dec, note, pay || {});
     if (it.kind === "promo") {
       const pno = String(it.pNo || no), pdate = it.pDate || it.date, nk = (s) => norm(s || "").replace(/[\s()]/g, ""), rank = parseLevel(it.level), at = parseLevel(e.job_level), nx = nextLevel(e.job_level), fixed = !!rank.letter;
       const L = live(have.promotions), dup = L.find((r) => (pkNo(r.decision_number) === pno && (!r.decision_date || yr(r.decision_date) === yr(pdate))) || r.effective_date === it.from || (parseLevel(r.to_level).i === rank.i && r.effective_date && Math.abs(Date.parse(r.effective_date) - Date.parse(it.from)) <= 45 * 864e5));
@@ -4960,10 +4985,15 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ${r.pl && r.pl.pickLvl ? `<select data-l="${i}"><option value="">اختار المستوى…</option>${ROLE_SCREENS.promotions.fields[1][3].map((x) => `<option ${x === r.pl.lvl ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}${((r.pl && r.pl.info) || []).map((x) => `<div class="hint">⚠ ${esc(x)}</div>`).join("")}</td>
       <td><span class="badge" style="background:${PK_ST[r.st][1]};color:#fff">${PK_ST[r.st][0]}</span><div class="hint">${esc(r.why || "")}</div></td>
       <td><select data-a="${i}" style="min-width:140px">${actOpts(r).map(([k, l]) => `<option value="${k}" ${k === r.act ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`;
+    const keepMsg = () => {
+      const K = rows.filter((r) => r.it.keep); if (!K.length) return ""; const rk = K.filter((r) => r.pl && r.pl.risky).length, bh = K.filter((r) => r.pl && r.pl.behind).length;
+      return `<div class="msg">الترقيات دي بتتسجل <b>كحركة بس</b>: في شاشة الترقيات وصحيفة الأجور ومعاها صورة القرار. المسمى والمستوى في ملف الموظف <b>مش بيتغيروا</b>.${bh ? `<br>${bh} مستواهم في ملفهم لسه أقل من الترقية دي أو فاضي. <button type="button" class="btn light sm" id="pkB">نزّلهم Excel</button>` : ""}</div>${rk ? `<label class="msg" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pkW" style="width:auto" ${pkCard.okW ? "checked" : ""}><span>${rk} موظف علاوة الترقية هتغيّر أجرهم الحالي في السيستم (القديم والجديد ظاهرين قدام كل واحد). علّم هنا لو عايز العلاوة تتسجل لهم كمان. من غير العلامة هتتسجل لهم الترقية والصورة بس.</span></label>` : ""}`;
+    };
     const draw = () => {
       const n = (s) => rows.filter((r) => r.st === s).length, calc = rows.filter((r) => r.it.toCalc && r.act === "mark"), show = rows.map((r, i) => [r, i]).filter(([r]) => !tab || r.st === tab), mk = rows.filter((r) => r.act === "mark").length, at = rows.filter((r) => r.act === "attach" && !r.linked).length;
       $h("#pkO").innerHTML = `<p><b>${items.length}</b> قرار فيهم <b>${rows.length}</b> اسم.</p><div class="tabs">${[["", "الكل", rows.length], ...Object.entries(PK_ST).map(([k, v]) => [k, v[0], n(k)])].filter((x) => !x[0] || x[2]).map(([k, l, c]) => `<a href="#" class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${l} (${c})</a>`).join("")}</div>
         ${calc.length ? `<label class="msg" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pkE" style="width:auto" ${pkCard.okEnd ? "checked" : ""}><span>${calc.length} قرار مكتوب فيهم المدة من غير تاريخ نهاية. علّم هنا لو موافق أسجّل النهاية المحسوبة الظاهرة قدام كل واحد. من غير العلامة هيتسجلوا بدون تاريخ نهاية.</span></label>` : ""}
+        ${keepMsg()}
         <p><button type="button" class="btn gold" id="pkGo" ${mk + at ? "" : "disabled"}>تطبيق: تأشير ${mk} وإرفاق ${mk + at}</button> <button type="button" class="btn light" id="pkX">Excel</button></p>
         <div class="table-wrap" style="max-height:70vh;overflow:auto"><table><thead><tr><th>القرار</th><th>الاسم</th><th>التأشير</th><th>الموقف</th><th>هنعمل إيه</th></tr></thead><tbody>${show.map(([r, i]) => rowHtml(r, i)).join("")}</tbody></table></div>`;
       const on = (s, ev, f) => host.querySelectorAll(`[data-${s}]`).forEach((x) => x[ev] = () => f(rows[+x.dataset[s]], x)), again = () => { const w = $h(".table-wrap"), y = w ? w.scrollTop : 0; draw(); const w2 = $h(".table-wrap"); if (w2) w2.scrollTop = y; };
@@ -4979,10 +5009,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       on("m", "onchange", (r, x) => { r.p.dest = x.value || null; replan(r); if (r.p.dest && r.st === "new") r.act = "mark"; again(); });
       on("l", "onchange", (r, x) => { r.p.level = x.value || null; replan(r); if (r.p.level && r.sure) r.act = "mark"; again(); });
       const E = $h("#pkE"); if (E) E.onchange = () => { pkCard.okEnd = E.checked; };
+      const W = $h("#pkW"); if (W) W.onchange = () => { pkCard.okW = W.checked; }; const B = $h("#pkB");
+      if (B) B.onclick = () => downloadCsv("مستواهم في الملف أقل من الترقية", ["الاسم", "جهة العمل", "المسمى في ملفه", "المستوى في ملفه", "تاريخ المستوى", "المستوى المرقى إليه", "تاريخ الترقية", "رقم القرار"], rows.filter((r) => r.it.keep && r.pl && r.pl.behind).map((r) => [r.e.full_name, r.e.work_entity || "", r.e.job_title || "", r.e.job_level || "", dm(r.e.grade_date), r.p.level, dm(r.it.from), r.it.no]));
       $h("#pkX").onclick = () => sheet(); $h("#pkGo").onclick = apply;
     };
     const sheet = () => downloadCsv("موقف كشف القرارات", ["رقم القرار", "تاريخه", "الاسم في القرار", "الاسم في السيستم", "التأشير", "الموقف", "التفاصيل", "النتيجة"], rows.map((r) => [r.it.no, r.it.date, r.p.name, r.e ? r.e.full_name : "", r.pl ? r.pl.txt : r.it.title, PK_ST[r.st][0], [r.why, ...((r.pl && r.pl.info) || [])].filter(Boolean).join("، "), r.res || ""]));
-    async function one(it, L, okEnd, log) {   // قرار واحد: رفع الصورة مرة واحدة، الربط، ثم التأشير
+    async function one(it, L, okEnd, log, tick) {   // قرار واحد: رفع الصورة مرة واحدة، الربط، ثم التأشير
       let d = decs.get(it);
       if (!d) {
         const blob = new Blob([files.get(it.f)], { type: "application/pdf" }), path = `${it.cat}/${it.date.slice(0, 4)}/${Date.now()}${Math.floor(Math.random() * 1e6)}.pdf`;
@@ -4993,9 +5025,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       }
       const ids = [...new Set(L.map((r) => r.e.id))].filter((id) => !d.ppl.has(id));
       if (ids.length) { const r = await sb.from("decision_employees").insert(ids.map((id) => ({ decision_id: d.id, employee_id: id }))); if (r.error) throw new Error("الصورة اتحفظت لكن الربط فشل: " + r.error.message); ids.forEach((id) => d.ppl.add(id)); }
-      for (const r of L) {
-        r.linked = true; if (r.act !== "mark") { r.res = "مرفق"; r.done = true; continue; }
-        const ops = r.pl.ops.map((o) => o.rec ? { ...o, rec: { ...o.rec } } : o); if (r.it.toCalc && !r.to) ops[0].rec.end_date = okEnd ? r.it.toCalc : null;
+      const todo1 = [...L], lane = async () => { while (todo1.length) { await mark(todo1.shift()); if (tick) await tick(L.length - todo1.length, L.length); } };
+      const mark = async (r) => {
+        r.linked = true; if (r.act !== "mark") { r.res = "مرفق"; r.done = true; return; }
+        const ops = r.pl.ops.filter((o) => !o.risky || pkCard.okW).map((o) => o.rec ? { ...o, rec: { ...o.rec } } : o); if (r.it.toCalc && !r.to) ops[0].rec.end_date = okEnd ? r.it.toCalc : null;
         let bad = "";
         for (const o of ops) {
           if (o.t === "salary_entries") o.rec.batch = `dec-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
@@ -5003,6 +5036,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           const er = q.error ? q.error.message : o.op === "upd" && !(q.data || []).length ? "السجل مش من صلاحياتك" : "";
           if (er) { bad = er; break; }
           if (o.t === "salary_entries") { log.push({ t: o.t, op: "batch", batch: o.rec.batch, nm: r.e.full_name }); continue; }
+          if (o.keep) {   // قاعدة البيانات بتحدّث المستوى مع الترقية: هنا بنرجّع ملف الموظف زي ما كان بالظبط
+            const was = { job_level: r.e.job_level ?? null, grade_date: r.e.grade_date ?? null }, v = await sb.from("employees").select("job_level,grade_date").eq("id", r.e.id).maybeSingle(), a = v.data;
+            if (!a || a.job_level !== was.job_level || a.grade_date !== was.grade_date) { const u = await sb.from("employees").update(was).eq("id", r.e.id).select("id"); if (u.error || !(u.data || []).length) bad = "الترقية اتسجلت، بس المستوى في ملفه اتغيّر وما رجعش: راجعه"; }
+            const same = was.job_level === o.rec.to_level && was.grade_date === o.rec.effective_date;
+            log.push(...(same ? [{ t: "promotions", id: q.data.id, op: "upd", before: { from_level: o.rec.to_level }, after: { from_level: o.rec.from_level }, nm: r.e.full_name }] : []), { t: "promotions", id: q.data.id, op: "ins", nm: r.e.full_name });
+            if (bad) break; continue;
+          }
           if (o.lvl) {   // قاعدة البيانات بتحدّث المستوى مع الترقية: نسجل القديم الأول عشان التراجع يرجّعه بتاريخه
             const v = await sb.from("employees").select("job_level,grade_date").eq("id", r.e.id).maybeSingle(), a = v.data;
             if (a && (a.job_level !== (r.e.job_level ?? null) || a.grade_date !== (r.e.grade_date ?? null))) { log.push({ t: "employees", id: r.e.id, op: "upd", before: { job_level: r.e.job_level ?? null, grade_date: r.e.grade_date ?? null }, after: a, nm: r.e.full_name }); Object.assign(r.e, a); }
@@ -5010,7 +5050,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
           log.push(o.op === "ins" ? { t: o.t, id: q.data.id, op: "ins", nm: r.e.full_name } : { t: o.t, id: o.id, op: "upd", before: o.before, after: o.after, nm: r.e.full_name });
         }
         r.bad = !!bad; r.res = bad ? "مرفق، والتأشير ما كملش: " + bad : "اتأشّر واترفق"; r.done = !bad;
-      }
+      };
+      await Promise.all((it.keep ? [1, 2, 3, 4] : [1]).map(lane));
     }
     async function apply() {
       const todo = new Map(); rows.forEach((r) => { if (r.act !== "skip" && r.e && !r.done) { if (!todo.has(r.it)) todo.set(r.it, []); todo.get(r.it).push(r); } });
@@ -5022,7 +5063,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const guard = (ev) => { ev.preventDefault(); ev.returnValue = ""; }; window.addEventListener("beforeunload", guard);
       const Q = [...todo], total = Q.length; let n = 0, log = [], part = 0, lost = 0;
       const flush = async () => { const L = log; log = []; if (L.length && !await bulkLog("decision_pack", `تأشير كشف قرارات (جزء ${++part})`, L)) lost += L.length; };
-      const work = async () => { while (Q.length) { const [it, L] = Q.shift(), mine = []; try { await one(it, L, okEnd, mine); } catch (err) { L.forEach((r) => { if (!r.done) { r.bad = true; r.res = err.message; } }); } log.push(...mine); say(`جاري التطبيق… ${++n} من ${total}. ما تقفلش الصفحة.`); if (log.length >= 80) await flush(); } };
+      const work = async () => { while (Q.length) { const [it, L] = Q.shift(), mine = []; try { await one(it, L, okEnd, mine, async (k, t) => { if (t > 20) say(`جاري التطبيق… ${k} من ${t} موظف. ما تقفلش الصفحة.`); if (mine.length >= 80) { log.push(...mine.splice(0)); await flush(); } }); } catch (err) { L.forEach((r) => { if (!r.done) { r.bad = true; r.res = err.message; } }); } log.push(...mine); say(`جاري التطبيق… ${++n} من ${total}. ما تقفلش الصفحة.`); if (log.length >= 80) await flush(); } };
       await Promise.all([work(), work(), work()]); await flush();
       window.removeEventListener("beforeunload", guard); busy = false; Object.keys(cache).forEach((k) => delete cache[k]);
       const bad = rows.filter((r) => r.bad), left = rows.filter((r) => !r.res);
@@ -5032,7 +5073,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const F = $h("#pkF"); F.disabled = false; $h("#pkX").onclick = sheet; $h("#pkR").onclick = () => load(file0);
     }
     async function load(file) {
-      if (!file || busy) return; file0 = file; $h("#pkO").innerHTML = ""; tab = ""; pkCard.okEnd = false;
+      if (!file || busy) return; file0 = file; $h("#pkO").innerHTML = ""; tab = ""; pkCard.okEnd = false; pkCard.okW = false;
       try {
         say("جاري فتح الملف…"); files = await unzip(file); const j = files.get("decisions.json"); if (!j) throw new Error("ده مش ملف كشف قرارات (مفيهوش بيان القرارات).");
         const data = JSON.parse(await j.text()); if (data.kind !== "hr-decisions" || !Array.isArray(data.items)) throw new Error("بيان القرارات في الملف مش مفهوم.");
@@ -5263,7 +5304,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return [{ eff_date: pw.as_of, kind: "الأجر حسب البيرول", mode: "تحديد", value: +pw.wage, supplement: before ? before.supp : null, note: `من شيت البيرول (${dm(pw.as_of)})`, _pw: true },
       ...ents.filter((x) => x.eff_date > pw.as_of)];
   }
-  const srcOf = (e, ents, pw) => e.wage_source || (!(ents || []).length && pw ? "payroll" : "system");
+  // صحيفة فيها علاوات بس من غير أجر بداية ما بتطلّعش أجر، فالبيرول يفضل هو المصدر
+  const srcOf = (e, ents, pw) => e.wage_source || (pw && !(ents || []).some((x) => /^تحديد|%\s*$/.test(String(x.mode || "").trim())) ? "payroll" : "system");
   async function wagesPayroll(box, ro) {
     box.innerHTML = `<p class="hint">ارفع شيت البيرول (فهرس المرتبات) بصيغة Excel. السيستم بيقرا <b>الرقم القومي</b> و<b>المرتب الأساسي = الأجر الوظيفي</b> وبيربط كل صف بالموظف بالرقم القومي. الشيت بيتحفظ لوحده ومش بيغيّر صحيفة التدرج.
       بعدها تقدر لكل موظف تختار: <b>حسب السيستم</b> (التدرج كامل) أو <b>حسب البيرول</b> (أجر البيرول في تاريخه، وعليه العلاوات اللي بعده زي علاوة 1/7/2026).</p>
